@@ -189,19 +189,19 @@ class CompatibilityTest : BaseTest() {
             service.getMangaDetails(GetMangaDetailsRequest.newBuilder()
                 .setSourceId(source.id).setMangaUrl("/manga").build())
         }
-        assertEquals("manga details: source returned HTTP 404", details.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 404: manga details", details.status.description)
         assertEquals(io.grpc.Status.Code.NOT_FOUND, details.status.code)
         val chapters = assertFailsWith<io.grpc.StatusException> {
             service.getChapterList(GetChapterListRequest.newBuilder()
                 .setSourceId(source.id).setMangaUrl("/manga").build())
         }
-        assertEquals("chapter list: source returned HTTP 404", chapters.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 404: chapter list", chapters.status.description)
         assertEquals(io.grpc.Status.Code.NOT_FOUND, chapters.status.code)
         val pages = assertFailsWith<io.grpc.StatusException> {
             service.getPageList(GetPageListRequest.newBuilder()
                 .setSourceId(source.id).setChapterUrl("/chapter").build())
         }
-        assertEquals("page list: source returned HTTP 404", pages.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 404: page list", pages.status.description)
         assertEquals(io.grpc.Status.Code.NOT_FOUND, pages.status.code)
     }
 
@@ -214,20 +214,20 @@ class CompatibilityTest : BaseTest() {
             service.getPopularManga(GetPopularMangaRequest.newBuilder()
                 .setSourceId(source.id).setPage(1).build())
         }
-        assertEquals("popular listing: source returned HTTP 404", popular.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 404: popular listing", popular.status.description)
         assertEquals(io.grpc.Status.Code.NOT_FOUND, popular.status.code)
 
         val latest = assertFailsWith<io.grpc.StatusException> {
             service.getLatestManga(GetLatestMangaRequest.newBuilder()
                 .setSourceId(source.id).setPage(1).build())
         }
-        assertEquals("latest listing: source returned HTTP 404", latest.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 404: latest listing", latest.status.description)
 
         val search = assertFailsWith<io.grpc.StatusException> {
             service.searchManga(SearchMangaRequest.newBuilder()
                 .setSourceId(source.id).setQuery("anything").setPage(1).build())
         }
-        assertEquals("search: source returned HTTP 404", search.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 404: search", search.status.description)
     }
 
     @Test fun `a server error is never read as the end of a listing`(): Unit = runBlocking {
@@ -239,25 +239,25 @@ class CompatibilityTest : BaseTest() {
             service.getPopularManga(GetPopularMangaRequest.newBuilder()
                 .setSourceId(source.id).setPage(9).build())
         }
-        assertEquals("popular listing: source returned HTTP 503", popular.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 503: popular listing", popular.status.description)
 
         val latest = assertFailsWith<io.grpc.StatusException> {
             service.getLatestManga(GetLatestMangaRequest.newBuilder()
                 .setSourceId(source.id).setPage(9).build())
         }
-        assertEquals("latest listing: source returned HTTP 503", latest.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 503: latest listing", latest.status.description)
 
         val search = assertFailsWith<io.grpc.StatusException> {
             service.searchManga(SearchMangaRequest.newBuilder()
                 .setSourceId(source.id).setQuery("anything").setPage(9).build())
         }
-        assertEquals("search: source returned HTTP 503", search.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 503: search", search.status.description)
 
         val chapters = assertFailsWith<io.grpc.StatusException> {
             service.getChapterList(GetChapterListRequest.newBuilder()
                 .setSourceId(source.id).setMangaUrl("/manga").build())
         }
-        assertEquals("chapter list: source returned HTTP 503", chapters.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 503: chapter list", chapters.status.description)
         assertEquals(io.grpc.Status.Code.UNAVAILABLE, chapters.status.code)
 
         val details = assertFailsWith<io.grpc.StatusException> {
@@ -270,7 +270,7 @@ class CompatibilityTest : BaseTest() {
             service.getPageList(GetPageListRequest.newBuilder()
                 .setSourceId(source.id).setChapterUrl("/chapter").build())
         }
-        assertEquals("page list: source returned HTTP 503", pages.status.description)
+        assertEquals("[HTTP_ERROR] HTTP 503: page list", pages.status.description)
         assertEquals(io.grpc.Status.Code.UNAVAILABLE, pages.status.code)
     }
 
