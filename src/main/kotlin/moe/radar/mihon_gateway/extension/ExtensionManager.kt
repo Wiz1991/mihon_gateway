@@ -71,50 +71,58 @@ object ExtensionManager {
 
         logger.info { "Fetching extension list from GitHub..." }
 
-        var successful = 0
+        val answered = mutableSetOf<String>()
         val extensions = repos.flatMap { repo ->
             runCatching {
-                ExtensionGithubApi.findExtensions(repo).also { successful++ }
+                ExtensionGithubApi.findExtensions(repo).also { answered += ExtensionGithubApi.base(repo) }
             }.onFailure {
                 if (it is CancellationException) throw it
                 logger.warn(it) { "Failed to fetch extensions from $repo" }
             }.getOrNull() ?: emptyList()
         }
 
-        check(repos.isEmpty() || successful > 0) { "All extension repositories failed; keeping the previous index" }
-        StatelessState.updateExtensionListCache(extensions)
-        updateInMemoryExtensionList(extensions)
+        check(repos.isEmpty() || answered.isNotEmpty()) { "All extension repositories failed; keeping the previous index" }
+        val silent = repos.map { ExtensionGithubApi.base(it) }.toSet() - answered
+        val kept = StatelessState.extensionListCache.orEmpty().filter { it.repo in silent }
+        StatelessState.updateExtensionListCache(extensions + kept)
+        updateInMemoryExtensionList(extensions + kept, silent)
 
         logger.info { "Fetched ${extensions.size} extensions from GitHub" }
     }
 
     /**
-     * Update in-memory extension list with fetched data
+     * Update in-memory extension list with fetched data. Extensions of a repository that did not
+     * answer this refresh are kept: a failed fetch is not evidence that they are gone. Whether an
+     * extension is installed is read from the loaded JAR, which only install and uninstall write,
+     * and each entry is rewritten atomically so a concurrent install is never undone.
      */
-    private fun updateInMemoryExtensionList(onlineExtensions: List<OnlineExtension>) {
-        onlineExtensions.forEach { ext ->
-            val existing = StatelessState.extensions[ext.pkgName]
-            val isInstalled = existing?.isInstalled ?: false
-            val hasUpdate = if (isInstalled && existing != null) {
-                ext.versionCode > existing.versionCode
-            } else {
-                false
-            }
+    private fun updateInMemoryExtensionList(onlineExtensions: List<OnlineExtension>, silent: Set<String>) {
+        val available = onlineExtensions.map { it.pkgName }.toSet()
+        StatelessState.extensions.entries.removeIf {
+            !StatelessState.loadedJars.containsKey(it.key) && it.key !in available &&
+                it.value.repo.orEmpty() !in silent
+        }
 
-            StatelessState.extensions[ext.pkgName] = ExtensionMetadata(
-                pkgName = ext.pkgName,
-                name = ext.name,
-                versionName = if (isInstalled) existing!!.versionName else ext.versionName,
-                versionCode = if (isInstalled) existing!!.versionCode else ext.versionCode,
-                lang = ext.lang,
-                isNsfw = ext.isNsfw,
-                isInstalled = isInstalled,
-                hasUpdate = hasUpdate,
-                iconUrl = ext.iconUrl,
-                repo = ext.repo ?: "",
-                apkName = ext.apkName,
-                classFQName = existing?.classFQName ?: "" // Will be populated on install
-            )
+        onlineExtensions.forEach { ext ->
+            StatelessState.extensions.compute(ext.pkgName) { pkgName, existing ->
+                val installed = existing.takeIf { StatelessState.loadedJars.containsKey(pkgName) }
+
+                ExtensionMetadata(
+                    pkgName = ext.pkgName,
+                    name = ext.name,
+                    versionName = installed?.versionName ?: ext.versionName,
+                    versionCode = installed?.versionCode ?: ext.versionCode,
+                    lang = ext.lang,
+                    isNsfw = ext.isNsfw,
+                    isInstalled = installed != null,
+                    hasUpdate = installed != null && ext.versionCode > installed.versionCode,
+                    iconUrl = ext.iconUrl,
+                    repo = ext.repo,
+                    apkName = ext.apkName,
+                    classFQName = existing?.classFQName ?: "", // Will be populated on install
+                    signingKey = installed?.signingKey ?: ""
+                )
+            }
         }
     }
 
