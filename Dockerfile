@@ -35,11 +35,12 @@ RUN groupadd -r mihon && \
 
 # Install Playwright Chromium deps (system libs), then install browser as mihon user
 # Using PLAYWRIGHT_BROWSERS_PATH to store browsers in a shared location accessible by mihon
+# CLI version must match com.microsoft.playwright in build.gradle.kts so the browser revision fits the driver
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 RUN apt-get update && \
     apt-get install -y --no-install-recommends nodejs npm && \
     mkdir -p /opt/playwright-browsers && \
-    npx playwright install --with-deps chromium && \
+    npx playwright@1.51.0 install --with-deps chromium && \
     chown -R mihon:mihon /opt/playwright-browsers && \
     apt-get remove -y nodejs npm && \
     apt-get autoremove -y && \
