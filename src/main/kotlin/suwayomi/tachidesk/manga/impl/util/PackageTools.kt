@@ -10,31 +10,23 @@ package suwayomi.tachidesk.manga.impl.util
 import android.content.pm.PackageInfo
 import android.content.pm.Signature
 import android.os.Bundle
-import com.googlecode.d2j.dex.Dex2jar
-import com.googlecode.d2j.reader.MultiDexFileReader
-import com.googlecode.dex2jar.tools.BaksmaliBaseDexExceptionHandler
+import com.android.apksig.ApkVerifier
 import eu.kanade.tachiyomi.util.lang.Hash
 import io.github.oshai.kotlinlogging.KotlinLogging
 import net.dongliu.apk.parser.ApkFile
 import net.dongliu.apk.parser.ApkParsers
 import org.w3c.dom.Element
 import org.w3c.dom.Node
-import moe.radar.mihon_gateway.ApplicationDirs
-import uy.kohesive.injekt.injectLazy
 import xyz.nulldev.androidcompat.pm.InstalledPackage.Companion.toList
 import xyz.nulldev.androidcompat.pm.toPackageInfo
 import java.io.File
 import java.net.URL
 import java.net.URLClassLoader
-import java.nio.file.Files
-import java.nio.file.Path
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.io.path.Path
-import kotlin.io.path.relativeTo
 
 object PackageTools {
     private val logger = KotlinLogging.logger {}
-    private val applicationDirs: ApplicationDirs by injectLazy()
 
     const val EXTENSION_FEATURE = "tachiyomi.extension"
     const val METADATA_SOURCE_CLASS = "tachiyomi.extension.class"
@@ -42,51 +34,6 @@ object PackageTools {
     const val METADATA_NSFW = "tachiyomi.extension.nsfw"
     const val LIB_VERSION_MIN = 1.3
     const val LIB_VERSION_MAX = 1.6
-
-    /**
-     * Convert dex to jar, a wrapper for the dex2jar library
-     */
-    fun dex2jar(
-        dexFile: String,
-        jarFile: String,
-        fileNameWithoutType: String,
-    ) {
-        // adopted from com.googlecode.dex2jar.tools.Dex2jarCmd.doCommandLine
-        // source at: https://github.com/DexPatcher/dex2jar/tree/v2.1-20190905-lanchon/dex-tools/src/main/java/com/googlecode/dex2jar/tools/Dex2jarCmd.java
-
-        val jarFilePath = File(jarFile).toPath()
-        val reader = MultiDexFileReader.open(Files.readAllBytes(File(dexFile).toPath()))
-        val handler = BaksmaliBaseDexExceptionHandler()
-        Dex2jar
-            .from(reader)
-            .withExceptionHandler(handler)
-            .reUseReg(false)
-            .topoLogicalSort()
-            .skipDebug(true)
-            .optimizeSynchronized(false)
-            .printIR(false)
-            .noCode(false)
-            .skipExceptions(false)
-            .dontSanitizeNames(true)
-            .to(jarFilePath)
-        if (handler.hasException()) {
-            val rootPath = Path(applicationDirs.extensionsRoot)
-            val errorFile: Path = rootPath.resolve("$fileNameWithoutType-error.txt")
-            logger.error {
-                """
-                Detail Error Information in File ${errorFile.relativeTo(rootPath)}
-                Please report this file to one of following link if possible (any one).
-                https://sourceforge.net/p/dex2jar/tickets/
-                https://bitbucket.org/pxb1988/dex2jar/issues
-                https://github.com/pxb1988/dex2jar/issues
-                dex2jar@googlegroups.com
-                """.trimIndent()
-            }
-            handler.dump(errorFile, emptyArray<String>())
-        } else {
-            BytecodeEditor.fixAndroidClasses(jarFilePath)
-        }
-    }
 
     /** A modified version of `xyz.nulldev.androidcompat.pm.InstalledPackage.info` */
     fun getPackageInfo(apkFilePath: String): PackageInfo {
@@ -126,12 +73,10 @@ object PackageTools {
                 }
 
             signatures =
-                (
-                    parsed.apkSingers.flatMap { it.certificateMetas }
-                    // + parsed.apkV2Singers.flatMap { it.certificateMetas }
-                ) // Blocked by: https://github.com/hsiafan/apk-parser/issues/72
-                    .map { Signature(it.data) }
-                    .toTypedArray()
+                ApkVerifier.Builder(apk).build().verify().let { verified ->
+                    require(verified.isVerified) { "APK signature is not valid: ${verified.errors.firstOrNull()}" }
+                    verified.signerCertificates.map { Signature(it.encoded) }.toTypedArray()
+                }
         }
     }
 

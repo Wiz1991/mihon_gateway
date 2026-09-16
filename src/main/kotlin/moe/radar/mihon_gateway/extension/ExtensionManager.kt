@@ -1,11 +1,11 @@
 package moe.radar.mihon_gateway.extension
 
-import android.net.Uri
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,32 +19,25 @@ import moe.radar.mihon_gateway.state.SourceMetadata
 import moe.radar.mihon_gateway.state.StatelessState
 import suwayomi.tachidesk.manga.impl.extension.github.OnlineExtension
 import okhttp3.CacheControl
-import okio.buffer
-import okio.sink
-import okio.source
 import suwayomi.tachidesk.manga.impl.extension.github.ExtensionGithubApi
+import suwayomi.tachidesk.manga.impl.util.BytecodeEditor
 import suwayomi.tachidesk.manga.impl.util.PackageTools
 import suwayomi.tachidesk.manga.impl.util.PackageTools.EXTENSION_FEATURE
 import suwayomi.tachidesk.manga.impl.util.PackageTools.LIB_VERSION_MAX
 import suwayomi.tachidesk.manga.impl.util.PackageTools.LIB_VERSION_MIN
 import suwayomi.tachidesk.manga.impl.util.PackageTools.METADATA_NSFW
 import suwayomi.tachidesk.manga.impl.util.PackageTools.METADATA_SOURCE_CLASS
-import suwayomi.tachidesk.manga.impl.util.PackageTools.dex2jar
 import suwayomi.tachidesk.manga.impl.util.PackageTools.getPackageInfo
 import suwayomi.tachidesk.manga.impl.util.PackageTools.loadExtensionSources
-import suwayomi.tachidesk.manga.impl.util.network.await
 import xyz.nulldev.androidcompat.androidimpl.CustomContext
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
+import java.util.jar.JarFile
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.io.path.Path
-import kotlin.io.path.absolutePathString
-import kotlin.io.path.outputStream
 
 /**
  * Stateless extension manager - manages extensions in memory without database.
@@ -54,6 +47,16 @@ object ExtensionManager {
     private val applicationDirs: ApplicationDirs by uy.kohesive.injekt.injectLazy()
     private val networkHelper = NetworkHelper(CustomContext())
     private val reloadLocks = ConcurrentHashMap<String, ReentrantLock>()
+    private val PACKAGE = Regex("[A-Za-z0-9_][A-Za-z0-9._-]*")
+    private val SIGNATURE = Regex("META-INF/(MANIFEST\\.MF|[^/]+\\.(SF|RSA|DSA|EC))", RegexOption.IGNORE_CASE)
+    private const val MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+    private val artifactClient = ExtensionGithubApi.plain(
+        networkHelper.client.newBuilder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.MINUTES)
+            .build()
+    )
 
     /**
      * Fetch extension list from GitHub repositories
@@ -124,26 +127,26 @@ object ExtensionManager {
         runCatching {
             val available = StatelessState.extensionListCache?.firstOrNull { it.pkgName == pkgName }
                 ?: throw IllegalArgumentException("Extension $pkgName not found in current repository index")
-            val url = ExtensionGithubApi.getApkUrl(available.repo, available.apkName)
-            val name = Uri.parse(url).lastPathSegment
-                ?.takeIf { it.endsWith(".apk") && it != ".apk" && !it.contains('\\') }
-                ?: throw IllegalArgumentException("Invalid extension APK name")
+            require(available.signingKey.isNotBlank()) { "Repository index publishes no signing key" }
+            val jarUrl = available.jarUrl ?: throw IllegalArgumentException(
+                "Repository must publish a JVM JAR; the bundled dex converter emits bytecode the JVM rejects"
+            )
+            // Artifact names are ours, never the repository's: a published URL cannot pick the path.
+            require(pkgName.matches(PACKAGE)) { "Invalid extension package name" }
+            val name = "$pkgName-${available.versionCode}"
             val stage = Files.createTempDirectory(Path(applicationDirs.extensionsRoot), ".install-").toFile()
             try {
-                val apk = File(stage, name)
-                downloadAPKFile(url, apk.path)
-                val suppliedJar = available.jarUrl?.let { jarUrl ->
-                    File(stage, apk.nameWithoutExtension + ".jar").also { downloadAPKFile(jarUrl, it.path) }
-                }
-                require(!available.versionName.startsWith("1.6.") || suppliedJar != null) {
-                    "API 1.6 requires a repository JVM JAR; the bundled dex converter cannot reliably convert modern coroutine bytecode"
-                }
+                val apk = File(stage, "$name.apk")
+                val jar = File(stage, "$name.jar")
+                download(available.apkName, apk)
+                download(jarUrl, jar)
                 reloadLocks.computeIfAbsent(pkgName) { ReentrantLock() }.withLock {
                     val installed = StatelessState.extensions[pkgName]
-                    if (installed?.isInstalled == true && installed.versionCode >= available.versionCode) {
+                        ?.takeIf { StatelessState.loadedJars.containsKey(pkgName) }
+                    if (installed != null && installed.versionCode >= available.versionCode) {
                         return@withLock
                     }
-                    installAPK(apk.path, pkgName, available.versionCode, suppliedJar)
+                    installAPK(apk, jar, pkgName, available.versionCode, available.signingKey)
                 }
             } finally {
                 stage.deleteRecursively()
@@ -153,35 +156,69 @@ object ExtensionManager {
     }
 
     /**
-     * Download APK file from URL
+     * Stream an artifact to disk, stopping at the size cap instead of buffering it in the heap.
      */
-    private suspend fun downloadAPKFile(url: String, savePath: String) {
-        logger.debug { "Downloading APK from $url" }
+    private suspend fun download(url: String, target: File) {
+        logger.debug { "Downloading artifact from $url" }
 
-        val request = GET(url, cache = CacheControl.FORCE_NETWORK)
-        networkHelper.client.newCall(request).await().use { response ->
-            check(response.isSuccessful) { "Failed to download APK: ${response.code}" }
-            File(savePath).outputStream().use { output -> response.body.byteStream().copyTo(output) }
+        ExtensionGithubApi.hop(artifactClient, GET(url, cache = CacheControl.FORCE_NETWORK)).use { response ->
+            check(response.isSuccessful) { "Failed to download artifact: ${response.code}" }
+            try {
+                response.body.byteStream().use { source ->
+                    target.outputStream().use { sink ->
+                        val chunk = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = source.read(chunk)
+                            if (read < 0) break
+                            total += read
+                            require(total <= MAX_ARTIFACT_BYTES) { "Extension artifact exceeds 64 MiB" }
+                            sink.write(chunk, 0, read)
+                        }
+                    }
+                }
+            } catch (failure: Throwable) {
+                target.delete()
+                throw failure
+            }
         }
 
-        logger.debug { "APK downloaded to $savePath" }
+        logger.debug { "Artifact downloaded to $target" }
     }
 
     /**
-     * Install APK: convert to JAR and load sources
+     * Validate the downloaded APK and JAR against the repository key, then load and publish sources
      */
-    private fun installAPK(apkPath: String, pkgName: String, expectedVersion: Int, suppliedJar: File?): String {
-        val apkFile = File(apkPath)
+    private fun installAPK(
+        apkFile: File,
+        stagedJar: File,
+        pkgName: String,
+        expectedVersion: Int,
+        signingKey: String,
+    ): String {
         if (!apkFile.exists()) {
-            throw IllegalArgumentException("APK file not found: $apkPath")
+            throw IllegalArgumentException("APK file not found: $apkFile")
         }
 
         // Get package info
-        val packageInfo = getPackageInfo(apkPath)
+        val packageInfo = getPackageInfo(apkFile.path)
         val pkgNameFromApk = packageInfo.packageName
 
         if (pkgNameFromApk != pkgName) {
             throw IllegalArgumentException("Package name mismatch: expected $pkgName, got $pkgNameFromApk")
+        }
+
+        // The index carries its own signing key, so the key an installed extension was accepted
+        // under is the anchor: a repository may not hand itself a new one for something running.
+        // What is running is the loaded JAR and its APK, never a listing flag a refresh rewrites.
+        val previousJar = StatelessState.loadedJars[pkgName]
+        val running = previousJar?.let { getPackageInfo(it.removeSuffix(".jar") + ".apk") }
+        require(running == null || PackageTools.getSignatureHash(running) == signingKey) {
+            "Repository rotated the signing key of the installed extension"
+        }
+
+        require(PackageTools.getSignatureHash(packageInfo) == signingKey) {
+            "APK is not signed by the repository signing key"
         }
 
         // Extract metadata
@@ -218,25 +255,21 @@ object ExtensionManager {
             )
         }
 
-        // Convert APK to JAR
-        val jarName = apkFile.nameWithoutExtension + ".jar"
-        val stagedJar = File(apkFile.parentFile, jarName)
-        val jarPath = File(applicationDirs.extensionsRoot, jarName).path
+        // Repository JARs retain Kotlin coroutine frames and already contain resources.
+        verify(stagedJar, signingKey)
+        released(stagedJar, pkgNameFromApk, versionCode)
+        BytecodeEditor.fixAndroidClasses(stagedJar.toPath())
 
-        logger.debug { "Converting APK to JAR: $jarPath" }
-        if (suppliedJar == null) {
-            dex2jar(apkPath, stagedJar.path, applicationDirs.extensionsRoot)
-            extractAssetsFromApk(apkPath, stagedJar.path)
-        } else {
-            // Repository JARs retain Kotlin coroutine frames and already contain resources.
-            suwayomi.tachidesk.manga.impl.util.BytecodeEditor.fixAndroidClasses(stagedJar.toPath())
+        // Prepare all sources before publishing any of them. Failed installs leave the prior live
+        // registry and its artifacts intact. Artifact names carry package and version, so an
+        // install never writes over the files another package or version is running from.
+        require(running == null || versionCode > running.versionCode) {
+            "Replacement must be newer than the installed version ${running?.versionName}"
         }
 
-        // Prepare all sources before publishing any of them. Failed updates leave the prior
-        // live registry intact. Files use versioned names; restart chooses the highest version.
-        val finalApk = File(applicationDirs.extensionsRoot, apkFile.name)
-        val previousJar = StatelessState.loadedJars[pkgName]
-        require(previousJar != jarPath) { "Replacement must have a distinct versioned artifact" }
+        val name = "$pkgNameFromApk-$versionCode"
+        val finalApk = File(applicationDirs.extensionsRoot, "$name.apk")
+        val jarPath = File(applicationDirs.extensionsRoot, "$name.jar").canonicalPath
         Files.move(apkFile.toPath(), finalApk.toPath(), StandardCopyOption.REPLACE_EXISTING)
         Files.move(stagedJar.toPath(), Path(jarPath), StandardCopyOption.REPLACE_EXISTING)
         val sources = try {
@@ -269,11 +302,10 @@ object ExtensionManager {
             hasUpdate = false,
             iconUrl = existing?.iconUrl ?: "",
             repo = existing?.repo,
-            apkName = apkFile.name,
-            classFQName = className
+            apkName = finalApk.name,
+            classFQName = className,
+            signingKey = signingKey
         )
-
-        StatelessState.loadedJars[pkgNameFromApk] = jarPath
 
         logger.info { "Extension $pkgNameFromApk installed and loaded" }
         return jarPath
@@ -288,6 +320,42 @@ object ExtensionManager {
         val sources = prepare(jarPath, className)
         StatelessState.removeSourcesByPkgName(pkgName)
         sources.forEach { registerSource(it, pkgName) }
+    }
+
+    private fun verify(jar: File, signingKey: String) {
+        JarFile(jar, true).use { archive ->
+            // Only the signature files themselves are exempt: a manifest Class-Path or an injected
+            // META-INF/services entry runs as the extension without carrying any signature.
+            require(archive.manifest?.mainAttributes?.getValue("Class-Path") == null) {
+                "Repository JAR manifest declares a Class-Path the signature does not cover"
+            }
+            val entries = archive.entries().asSequence()
+                .filter { !it.isDirectory && !SIGNATURE.matches(it.name) }.toList()
+            require(entries.isNotEmpty()) { "Repository JAR has no signed entries" }
+            entries.forEach { entry ->
+                archive.getInputStream(entry).use { it.transferTo(OutputStream.nullOutputStream()) }
+                val signed = entry.codeSigners.orEmpty().any { signer ->
+                    signer.signerCertPath.certificates.any { Hash.sha256(it.encoded) == signingKey }
+                }
+                require(signed) { "Repository JAR entry ${entry.name} is not signed by the repository signing key" }
+            }
+        }
+    }
+
+    /** The JAR is what runs, so its manifest must name the release the APK was validated as. */
+    private fun released(jar: File, pkgName: String, versionCode: Int) {
+        val manifest = JarFile(jar).use { archive ->
+            val entry = requireNotNull(archive.getEntry("AndroidManifest.xml")) { "Repository JAR has no manifest" }
+            archive.getInputStream(entry).use {
+                DocumentBuilderFactory.newInstance()
+                    .apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                    .newDocumentBuilder().parse(it).documentElement
+            }
+        }
+        require(
+            manifest.getAttribute("package") == pkgName &&
+                manifest.getAttribute("android:versionCode") == versionCode.toString()
+        ) { "Repository JAR was built from a different release than the APK" }
     }
 
     private fun prepare(jarPath: String, className: String): List<CatalogueSource> {
@@ -473,10 +541,11 @@ object ExtensionManager {
                     iconUrl = existing?.iconUrl ?: "",
                     repo = existing?.repo,
                     apkName = apkFile.name,
-                    classFQName = className
+                    classFQName = className,
+                    signingKey = PackageTools.getSignatureHash(packageInfo).orEmpty()
                 )
 
-                StatelessState.loadedJars[pkgName] = jarFile.absolutePath
+                StatelessState.loadedJars[pkgName] = jarFile.canonicalPath
 
                 logger.info { "Loaded extension from disk: $extName ($pkgName)" }
             }.onFailure { error ->
@@ -493,6 +562,7 @@ object ExtensionManager {
      * Invalidates extension list cache so next fetch includes the new repo.
      */
     fun addRepo(url: String): List<String> {
+        ExtensionGithubApi.secure(url)
         val added = StatelessState.extensionRepos.addIfAbsent(url)
         if (added) {
             StatelessState.invalidateExtensionListCache()
@@ -518,72 +588,5 @@ object ExtensionManager {
      */
     fun listRepos(): List<String> {
         return StatelessState.extensionRepos.toList()
-    }
-
-    /**
-     * Extract assets from APK and merge them into the JAR file.
-     * This is critical for extensions that use i18n or other resources.
-     */
-    private fun extractAssetsFromApk(
-        apkPath: String,
-        jarPath: String,
-    ) {
-        val apkFile = File(apkPath)
-        val jarFile = File(jarPath)
-
-        // Extract assets from APK to temp folder
-        val assetsFolder = File("${apkFile.parent}/${apkFile.nameWithoutExtension}_assets")
-        assetsFolder.mkdir()
-
-        ZipInputStream(apkFile.inputStream()).use { zipInputStream ->
-            var zipEntry = zipInputStream.nextEntry
-            while (zipEntry != null) {
-                if (zipEntry.name.startsWith("assets/") && !zipEntry.isDirectory) {
-                    val assetFile = File(assetsFolder, zipEntry.name)
-                    require(assetFile.canonicalPath.startsWith(assetsFolder.canonicalPath + File.separator)) { "Invalid APK asset path" }
-                    assetFile.parentFile.mkdirs()
-                    FileOutputStream(assetFile).use { outputStream ->
-                        zipInputStream.copyTo(outputStream)
-                    }
-                }
-                zipEntry = zipInputStream.nextEntry
-            }
-        }
-
-        // Create new JAR with existing content + assets
-        val tempJarFile = File("${jarFile.parent}/${jarFile.nameWithoutExtension}_temp.jar")
-        ZipInputStream(jarFile.inputStream()).use { jarZipInputStream ->
-            ZipOutputStream(FileOutputStream(tempJarFile)).use { jarZipOutputStream ->
-                // Copy existing JAR entries (except META-INF to avoid signature issues)
-                var zipEntry = jarZipInputStream.nextEntry
-                while (zipEntry != null) {
-                    if (!zipEntry.name.startsWith("META-INF/")) {
-                        jarZipOutputStream.putNextEntry(ZipEntry(zipEntry.name))
-                        jarZipInputStream.copyTo(jarZipOutputStream)
-                    }
-                    zipEntry = jarZipInputStream.nextEntry
-                }
-
-                // Add assets to JAR
-                assetsFolder.walkTopDown().forEach { file ->
-                    if (file.isFile) {
-                        jarZipOutputStream.putNextEntry(
-                            ZipEntry(file.relativeTo(assetsFolder).toString().replace("\\", "/"))
-                        )
-                        file.inputStream().use { inputStream ->
-                            inputStream.copyTo(jarZipOutputStream)
-                        }
-                        jarZipOutputStream.closeEntry()
-                    }
-                }
-            }
-        }
-
-        // Replace original JAR with new one
-        jarFile.delete()
-        tempJarFile.renameTo(jarFile)
-
-        // Clean up temp folder
-        assetsFolder.deleteRecursively()
     }
 }
