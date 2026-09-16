@@ -50,7 +50,7 @@ class GrpcExceptionInterceptor : ServerInterceptor {
                 cause: Exception,
             ) {
                 if (status.code != Status.Code.OK) {
-                    logger.atLevel(
+                    logger.at(
                         if (status.code == Status.Code.INTERNAL)
                             io.github.oshai.kotlinlogging.Level.ERROR
                         else

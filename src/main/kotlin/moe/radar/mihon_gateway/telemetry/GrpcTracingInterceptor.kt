@@ -74,9 +74,9 @@ class GrpcTracingInterceptor : ServerInterceptor {
  * TextMapGetter for gRPC Metadata - reads propagation headers.
  */
 private object MetadataGetter : TextMapGetter<Metadata> {
-    override fun keys(carrier: Metadata): Iterable<String> =
-        carrier.keys()
+    override fun keys(carrier: Metadata?): Iterable<String> =
+        carrier?.keys() ?: emptyList()
 
-    override fun get(carrier: Metadata, key: String): String? =
-        carrier.get(Metadata.Key.of(key, Metadata.ASCII_STRING_MARSHALLER))
+    override fun get(carrier: Metadata?, key: String): String? =
+        carrier?.get(Metadata.Key.of(key, Metadata.ASCII_STRING_MARSHALLER))
 }
