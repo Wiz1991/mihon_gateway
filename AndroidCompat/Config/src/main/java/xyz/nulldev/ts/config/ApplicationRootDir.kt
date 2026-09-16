@@ -12,8 +12,13 @@ import ca.gosyer.appdirs.AppDirs
 const val CONFIG_PREFIX = "suwayomi.tachidesk.config"
 
 val ApplicationRootDir: String
-    get(): String {
-        return System.getProperty(
+    get() = rootDir(System.getenv("DATA_DIR"))
+
+fun rootDir(dataDir: String?): String =
+    if (!dataDir.isNullOrBlank()) {
+        dataDir
+    } else {
+        System.getProperty(
             "$CONFIG_PREFIX.server.rootDir",
             AppDirs { appName = "Tachidesk" }.getUserDataDir(),
         )
