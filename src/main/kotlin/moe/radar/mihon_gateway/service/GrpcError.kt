@@ -96,7 +96,7 @@ fun grpcHttpError(
 fun mapHttpCodeToGrpcStatus(httpCode: Int): Status = when (httpCode) {
     400 -> Status.INVALID_ARGUMENT
     401, 403 -> Status.PERMISSION_DENIED
-    404 -> Status.NOT_FOUND
+    404, 410 -> Status.NOT_FOUND
     408 -> Status.DEADLINE_EXCEEDED
     429 -> Status.RESOURCE_EXHAUSTED
     in 500..599 -> Status.UNAVAILABLE
