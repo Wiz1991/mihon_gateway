@@ -817,12 +817,34 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         if (value.isBlank()) return kotlinx.serialization.json.JsonObject(emptyMap())
         if (value.toByteArray().size > 64 * 1024) throw io.grpc.Status.INVALID_ARGUMENT
             .withDescription("memo exceeds 64 KiB").asException()
+        // The parser recurses once per level, and the StackOverflowError deep nesting raises is an
+        // Error no argument check would catch.
+        if (depth(value) > 64) throw io.grpc.Status.INVALID_ARGUMENT
+            .withDescription("memo nests deeper than 64 levels").asException()
         return try {
             kotlinx.serialization.json.Json.parseToJsonElement(value) as? kotlinx.serialization.json.JsonObject
                 ?: throw IllegalArgumentException("memo must be an object")
         } catch (e: IllegalArgumentException) {
             throw io.grpc.Status.INVALID_ARGUMENT.withDescription("memo must be a JSON object").asException()
         }
+    }
+
+    private fun depth(value: String): Int {
+        var depth = 0
+        var deepest = 0
+        var quoted = false
+        var escaped = false
+        for (char in value) {
+            when {
+                escaped -> escaped = false
+                quoted && char == '\\' -> escaped = true
+                char == '"' -> quoted = !quoted
+                quoted -> {}
+                char == '{' || char == '[' -> if (++depth > deepest) deepest = depth
+                char == '}' || char == ']' -> depth--
+            }
+        }
+        return deepest
     }
 
     // ==================== Helper Extensions ====================
