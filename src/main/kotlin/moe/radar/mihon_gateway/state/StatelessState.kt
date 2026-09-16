@@ -62,8 +62,11 @@ object StatelessState {
             (System.currentTimeMillis() - extensionListCacheTime) < CACHE_TTL_MS
     }
 
+    /**
+     * Marks the list stale so the next call refetches. Its entries stay readable until then: a
+     * refresh that has not happened yet is no reason for an install to stop finding them.
+     */
     fun invalidateExtensionListCache() {
-        extensionListCache = null
         extensionListCacheTime = 0
     }
 
@@ -78,12 +81,14 @@ object StatelessState {
      */
     fun removeSourcesByPkgName(pkgName: String): List<Long> {
         val removedIds = sources.filter { it.value.extensionPkgName == pkgName }.keys.toList()
-        removedIds.forEach { sourceId ->
-            sources.remove(sourceId)
-            loadedSources.remove(sourceId)
-            preferenceScreenCache.remove(sourceId)
-        }
+        removedIds.forEach { removeSource(it) }
         return removedIds
+    }
+
+    fun removeSource(sourceId: Long) {
+        sources.remove(sourceId)
+        loadedSources.remove(sourceId)
+        preferenceScreenCache.remove(sourceId)
     }
 
     /**

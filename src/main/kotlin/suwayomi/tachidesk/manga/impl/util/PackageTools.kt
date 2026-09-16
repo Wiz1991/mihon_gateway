@@ -101,10 +101,10 @@ object PackageTools {
     ): Any {
         try {
             logger.debug { "loading jar with path: $jarPath" }
-            val classLoader = jarLoaderMap[jarPath] ?: URLClassLoader(arrayOf<URL>(Path(jarPath).toUri().toURL()))
+            val classLoader = jarLoaderMap.computeIfAbsent(jarPath) {
+                URLClassLoader(arrayOf<URL>(Path(it).toUri().toURL()))
+            }
             val classToLoad = Class.forName(className, false, classLoader)
-
-            jarLoaderMap[jarPath] = classLoader
 
             return classToLoad.getDeclaredConstructor().newInstance()
         } catch (e: Exception) {

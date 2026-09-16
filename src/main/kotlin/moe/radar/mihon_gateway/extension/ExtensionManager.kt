@@ -280,16 +280,19 @@ object ExtensionManager {
             finalApk.delete()
             throw failure
         }
-        StatelessState.removeSourcesByPkgName(pkgName)
-        sources.forEach { registerSource(it, pkgName) }
-        // Dropping our loader reference lets in-flight source instances keep it alive.
-        if (previousJar != null) {
+        publish(sources, pkgName)
+        // Calls already running against the replaced version keep the loader they hold; only new
+        // calls reach the published one. The old files are unlinked, its open handles are not.
+        if (previousJar != null && previousJar != jarPath) {
             PackageTools.jarLoaderMap.remove(previousJar)
             File(previousJar).delete()
             File(previousJar.removeSuffix(".jar") + ".apk").delete()
         }
 
-        // Update in-memory state
+        // The loaded JAR is what marks a package installed, so it is written before the listing
+        // entry a refresh may rewrite in between.
+        StatelessState.loadedJars[pkgNameFromApk] = jarPath
+
         val existing = StatelessState.extensions[pkgNameFromApk]
         StatelessState.extensions[pkgNameFromApk] = ExtensionMetadata(
             pkgName = pkgNameFromApk,
@@ -317,9 +320,14 @@ object ExtensionManager {
     private fun loadSourcesFromJar(jarPath: String, className: String, pkgName: String) {
         logger.debug { "Loading sources from $jarPath, class: $className" }
 
-        val sources = prepare(jarPath, className)
-        StatelessState.removeSourcesByPkgName(pkgName)
+        publish(prepare(jarPath, className), pkgName)
+    }
+
+    private fun publish(sources: List<CatalogueSource>, pkgName: String) {
+        val stale = StatelessState.sources.filterValues { it.extensionPkgName == pkgName }.keys -
+            sources.map { it.id }.toSet()
         sources.forEach { registerSource(it, pkgName) }
+        stale.forEach { StatelessState.removeSource(it) }
     }
 
     private fun verify(jar: File, signingKey: String) {
@@ -386,6 +394,7 @@ object ExtensionManager {
         )
 
         StatelessState.loadedSources[source.id] = source
+        StatelessState.preferenceScreenCache.remove(source.id)
 
         logger.info { "Source registered: ${source.name} (${source.id})" }
     }
@@ -420,21 +429,23 @@ object ExtensionManager {
         return runCatching {
             logger.info { "Uninstalling extension: $pkgName" }
 
-            val jarPath = StatelessState.loadedJars[pkgName]
-                ?: throw IllegalArgumentException("Extension $pkgName is not installed")
+            reloadLocks.computeIfAbsent(pkgName) { ReentrantLock() }.withLock {
+                val jarPath = StatelessState.loadedJars[pkgName]
+                    ?: throw IllegalArgumentException("Extension $pkgName is not installed")
 
-            // Remove sources + preference cache
-            StatelessState.removeSourcesByPkgName(pkgName)
+                // Remove sources + preference cache
+                StatelessState.removeSourcesByPkgName(pkgName)
 
-            // Remove JAR file
-            File(jarPath).delete()
-            File(jarPath.removeSuffix(".jar") + ".apk").delete()
-            PackageTools.jarLoaderMap.remove(jarPath)
-            StatelessState.loadedJars.remove(pkgName)
+                // Remove JAR file. Calls still running keep the loader they already hold.
+                PackageTools.jarLoaderMap.remove(jarPath)
+                File(jarPath).delete()
+                File(jarPath.removeSuffix(".jar") + ".apk").delete()
+                StatelessState.loadedJars.remove(pkgName)
 
-            // Update metadata
-            StatelessState.extensions[pkgName]?.let { meta ->
-                StatelessState.extensions[pkgName] = meta.copy(isInstalled = false)
+                // Update metadata
+                StatelessState.extensions[pkgName]?.let { meta ->
+                    StatelessState.extensions[pkgName] = meta.copy(isInstalled = false)
+                }
             }
 
             logger.info { "Extension $pkgName uninstalled" }
@@ -448,7 +459,7 @@ object ExtensionManager {
     suspend fun updateExtension(pkgName: String): Result<String> {
         logger.info { "Updating extension: $pkgName" }
 
-        if (StatelessState.extensions[pkgName]?.isInstalled != true) {
+        if (!StatelessState.loadedJars.containsKey(pkgName)) {
             return Result.failure(IllegalArgumentException("Extension $pkgName is not installed"))
         }
         return installExtension(pkgName)
@@ -525,7 +536,7 @@ object ExtensionManager {
                 }
 
                 // Load sources from JAR
-                loadSourcesFromJar(jarFile.absolutePath, className, pkgName)
+                loadSourcesFromJar(jarFile.canonicalPath, className, pkgName)
 
                 // Update in-memory state
                 val existing = StatelessState.extensions[pkgName]
