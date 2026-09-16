@@ -140,3 +140,17 @@ This project builds on the work of:
 ## License
 
 This project is licensed under the Mozilla Public License 2.0 -- see the [LICENSE](LICENSE) file for details.
+
+## Current extension compatibility
+
+The gateway reads current Keiyoushi protobuf/JSON indexes and uses their JVM JARs alongside APK metadata. API 1.6 requires a repository JAR because the bundled APK converter cannot reliably convert its coroutine bytecode. Older API 1.3–1.5 APK repositories remain supported.
+
+Pass the opaque `memo` JSON from Manga/Chapter responses into subsequent detail/chapter/page requests. API 1.6 sources may require it; clients must preserve it. The gateway remains stateless. Detail and chapter requests call the combined extension update API with separate flags.
+
+Offline compatibility tests use captured repository indexes and Asura 1.6.69 / Flame 1.4.50 artifacts, with hashes under `src/test/resources/extensions/capture.json`:
+
+```sh
+JAVA_HOME=/path/to/jdk21 ./gradlew test --tests '*CompatibilityTest' --tests '*InstallationTest'
+```
+
+These changes have not yet been deployed to the local gateway container. The matching project handoff is `../moe_radar/CLAUDE_HANDOFF.md`; it records live-upgrade and worker memo-persistence follow-ups.

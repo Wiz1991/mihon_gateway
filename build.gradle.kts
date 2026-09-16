@@ -26,6 +26,7 @@ dependencies {
     implementation("io.grpc:grpc-protobuf:1.76.0")
     implementation("io.grpc:grpc-services:1.76.0")
     implementation("com.google.protobuf:protobuf-kotlin:3.25.1")
+    implementation("com.google.protobuf:protobuf-java-util:3.25.1")
     implementation("com.linecorp.armeria:armeria-grpc:1.33.4")
 
     // Coroutines (match Suwayomi)
@@ -58,6 +59,7 @@ dependencies {
     implementation("de.femtopedia.dex2jar:dex-translator:2.4.32")
     implementation("de.femtopedia.dex2jar:dex-tools:2.4.32")
     implementation("org.ow2.asm:asm:9.8")
+    implementation("org.ow2.asm:asm-commons:9.8")
 
     // APK parsing
     implementation("net.dongliu:apk-parser:2.6.10")

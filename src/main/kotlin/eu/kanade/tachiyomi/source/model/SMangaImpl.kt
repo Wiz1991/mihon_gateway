@@ -3,6 +3,8 @@
 package eu.kanade.tachiyomi.source.model
 
 class SMangaImpl : SManga {
+    override var memo = kotlinx.serialization.json.JsonObject(emptyMap())
+
     override lateinit var url: String
 
     override lateinit var title: String

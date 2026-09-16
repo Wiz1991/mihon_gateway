@@ -1,0 +1,28 @@
+{
+  "capturedAt": "2026-09-13",
+  "index": "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb",
+  "files": {
+    "index.json": {
+      "sha256": "c3ebbdd30fff87b03d566bcf6fb26f324d4195de6b460b0dde8063f0440ac8cc"
+    },
+    "index.pb": {
+      "sha256": "25b6da6b3b8a1b256290a00082de3a9ddc576937e0439aff22019c7630e4d068"
+    },
+    "tachiyomi-en.asurascans-v1.6.69.apk": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/6ca40f6-0/tachiyomi-en.asurascans-v1.6.69.apk",
+      "sha256": "9e2497f0682fe14c0ec939d2ee620bdd3dfd18077a4aac4d484daee89083031b"
+    },
+    "tachiyomi-en.flamecomics-v1.4.50.apk": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/6ca40f6-0/tachiyomi-en.flamecomics-v1.4.50.apk",
+      "sha256": "3de95e9945e91466812fa7eb9289b933e7f63a10127e3e1d2da46f499850a619"
+    },
+    "tachiyomi-en.asurascans-v1.6.69.jar": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/19c8e5f-0/tachiyomi-en.asurascans-v1.6.69.jar",
+      "sha256": "7eaa1e07eae7b934a47d65092e2fb126322c9b8fc6b95b5d01b436cb2e3fcea0"
+    },
+    "tachiyomi-en.flamecomics-v1.4.50.jar": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/19c8e5f-0/tachiyomi-en.flamecomics-v1.4.50.jar",
+      "sha256": "9f3a726cb75df2a7bcd7f8b36c90fffb7f1ba00cb9a1939a22f0204eeb234a77"
+    }
+  }
+}
