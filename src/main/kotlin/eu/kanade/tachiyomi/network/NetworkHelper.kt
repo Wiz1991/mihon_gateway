@@ -9,7 +9,6 @@ package eu.kanade.tachiyomi.network
 
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
-import eu.kanade.tachiyomi.network.interceptor.IgnoreGzipInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -25,7 +24,6 @@ import moe.radar.mihon_gateway.telemetry.TracingInterceptor
 import okhttp3.Cache
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
-import okhttp3.brotli.BrotliInterceptor
 import xyz.nulldev.ts.config.GlobalConfigManager
 import java.net.CookieHandler
 import java.net.CookieManager
@@ -90,8 +88,6 @@ class NetworkHelper(
                         ),
                     ).addInterceptor(UncaughtExceptionInterceptor())
                     .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
-                    .addNetworkInterceptor(IgnoreGzipInterceptor())
-                    .addNetworkInterceptor(BrotliInterceptor)
 
             // Single-line HTTP logging + OTLP spans (replaces multi-line HttpLoggingInterceptor)
             builder.addInterceptor(TracingInterceptor())
