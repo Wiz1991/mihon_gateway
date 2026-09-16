@@ -545,15 +545,9 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 source.getMangaUpdate(sManga, emptyList(), fetchDetails = true, fetchChapters = false).manga
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: HttpException) {
-                throw grpcHttpError(e.code, "Failed to fetch manga details from source")
             } catch (e: Exception) {
-                logger.error(e) { "getMangaDetails failed sourceId=${request.sourceId} url=${request.mangaUrl}" }
-                throw grpcError(
-                    Status.INTERNAL,
-                    ErrorCode.FETCH_FAILED,
-                    "Failed to fetch manga details: ${e.message}"
-                )
+                logger.error(e) { "getMangaDetails failed for sourceId=${request.sourceId}, url=${request.mangaUrl}" }
+                fail(e, "manga details")
             }
 
             // Source returns a new SManga with metadata only — URL is never set on the result.
@@ -586,20 +580,14 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: HttpException) {
-                if (e.code == 404) {
-                    logger.info { "searchManga returned 404, treating as empty results" }
-                    return@withSourceSpan SearchMangaResponse.newBuilder()
-                        .setHasNextPage(false)
-                        .build()
+                if (e.code == 404 && request.page > 1) {
+                    logger.debug { "searchManga returned 404 past page 1, treating as end of results" }
+                    return@withSourceSpan SearchMangaResponse.newBuilder().setHasNextPage(false).build()
                 }
-                throw grpcHttpError(e.code, "Search failed")
+                fail(e, "search")
             } catch (e: Exception) {
-                logger.error(e) { "searchManga failed sourceId=${request.sourceId}" }
-                throw grpcError(
-                    Status.INTERNAL,
-                    ErrorCode.FETCH_FAILED,
-                    "Search failed: ${e.message}"
-                )
+                logger.error(e) { "searchManga failed for sourceId=${request.sourceId}" }
+                fail(e, "search")
             }
 
             span.setAttribute("results.count", results.mangas.size.toLong())
@@ -626,17 +614,21 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getPopularManga", request.sourceId, source.name) { span ->
             span.setAttribute("request.page", request.page.toLong())
 
+            // Sources that 404 past their last listing page end the crawl instead of failing it. A 404
+            // on the first page is a broken listing, not an empty one, and must reach the caller.
             val results = try {
                 source.getPopularManga(request.page)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: HttpException) {
-                throw grpcHttpError(e.code, "Failed to fetch popular manga")
+                if (e.code == 404 && request.page > 1) {
+                    logger.debug { "getPopularManga returned 404 past page 1, treating as end of listing" }
+                    return@withSourceSpan GetPopularMangaResponse.newBuilder().setHasNextPage(false).build()
+                }
+                fail(e, "popular listing")
             } catch (e: Exception) {
-                logger.error(e) { "getPopularManga failed sourceId=${request.sourceId}" }
-                throw grpcError(
-                    Status.INTERNAL,
-                    ErrorCode.FETCH_FAILED,
-                    "Failed to fetch popular manga: ${e.message}"
-                )
+                logger.error(e) { "getPopularManga failed for sourceId=${request.sourceId}" }
+                fail(e, "popular listing")
             }
 
             span.setAttribute("results.count", results.mangas.size.toLong())
@@ -671,17 +663,21 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getLatestManga", request.sourceId, source.name) { span ->
             span.setAttribute("request.page", request.page.toLong())
 
+            // Sources that 404 past their last listing page end the crawl instead of failing it. A 404
+            // on the first page is a broken listing, not an empty one, and must reach the caller.
             val results = try {
                 source.getLatestUpdates(request.page)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: HttpException) {
-                throw grpcHttpError(e.code, "Failed to fetch latest manga")
+                if (e.code == 404 && request.page > 1) {
+                    logger.debug { "getLatestManga returned 404 past page 1, treating as end of listing" }
+                    return@withSourceSpan GetLatestMangaResponse.newBuilder().setHasNextPage(false).build()
+                }
+                fail(e, "latest listing")
             } catch (e: Exception) {
-                logger.error(e) { "getLatestManga failed sourceId=${request.sourceId}" }
-                throw grpcError(
-                    Status.INTERNAL,
-                    ErrorCode.FETCH_FAILED,
-                    "Failed to fetch latest manga: ${e.message}"
-                )
+                logger.error(e) { "getLatestManga failed for sourceId=${request.sourceId}" }
+                fail(e, "latest listing")
             }
 
             span.setAttribute("results.count", results.mangas.size.toLong())
@@ -727,10 +723,8 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                     ErrorCode.MANGA_LICENSED,
                     "Manga is licensed — no chapters available"
                 )
-            } catch (e: HttpException) {
-                throw grpcHttpError(e.code, "Failed to fetch chapter list")
             } catch (e: Exception) {
-                logger.error(e) { "getChapterList failed sourceId=${request.sourceId} mangaUrl=${request.mangaUrl}" }
+                logger.error(e) { "getChapterList failed for sourceId=${request.sourceId}, url=${request.mangaUrl}" }
                 throw grpcError(
                     Status.INTERNAL,
                     ErrorCode.FETCH_FAILED,
@@ -779,15 +773,9 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 source.getPageList(sChapter)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: HttpException) {
-                throw grpcHttpError(e.code, "Failed to fetch page list")
             } catch (e: Exception) {
-                logger.error(e) { "getPageList failed sourceId=${request.sourceId} chapterUrl=${request.chapterUrl}" }
-                throw grpcError(
-                    Status.INTERNAL,
-                    ErrorCode.FETCH_FAILED,
-                    "Failed to fetch page list: ${e.message}"
-                )
+                logger.error(e) { "getPageList failed for sourceId=${request.sourceId}, url=${request.chapterUrl}" }
+                fail(e, "page list")
             }
 
             span.setAttribute("results.count", pages.size.toLong())
@@ -815,6 +803,15 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 ErrorCode.SOURCE_NOT_FOUND,
                 "Source $sourceId not found. Is the extension installed?"
             )
+
+    /**
+     * One mapping for provider failures: the source being down is never a gateway bug, and a
+     * series the source no longer serves is absent, not an outage the caller should keep retrying.
+     */
+    private fun fail(e: Exception, call: String): Nothing = when (e) {
+        is HttpException -> throw grpcHttpError(e.code, call)
+        else -> throw grpcError(Status.INTERNAL, ErrorCode.FETCH_FAILED, "$call failed: ${e.message}")
+    }
 
     private fun memo(value: String): kotlinx.serialization.json.JsonObject {
         if (value.isBlank()) return kotlinx.serialization.json.JsonObject(emptyMap())
