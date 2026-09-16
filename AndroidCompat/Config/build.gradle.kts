@@ -32,4 +32,6 @@ dependencies {
     implementation("net.dongliu:apk-parser:2.6.10")
     implementation("com.fasterxml.jackson.core:jackson-annotations:2.18.3")
     // Removed kcef - not needed for gRPC service (webview library)
+
+    testImplementation(kotlin("test"))
 }
