@@ -77,8 +77,12 @@ dependencies {
     // ICU4J for text normalization
     implementation("com.ibm.icu:icu4j:77.1")
 
+    // Config (NetworkConfigModule reads these directly; :AndroidCompat:Config keeps them internal)
+    implementation("com.typesafe:config:1.4.5")
+    implementation("io.github.config4k:config4k:0.7.0")
+
     // Logging
-    implementation("io.github.oshai:kotlin-logging-jvm:6.0.1")
+    implementation("io.github.oshai:kotlin-logging-jvm:7.0.13")
     implementation("ch.qos.logback:logback-classic:1.5.13")
     implementation("net.logstash.logback:logstash-logback-encoder:8.0")
 
