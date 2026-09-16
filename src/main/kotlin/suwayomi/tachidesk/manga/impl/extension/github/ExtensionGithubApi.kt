@@ -116,60 +116,50 @@ object ExtensionGithubApi {
         }
     }
 
-    private fun index(bytes: ByteArray, repo: String): Store.Index =
-        if (repo.toHttpUrl().encodedPath.endsWith(".pb")) Store.Index.parseFrom(unpack(bytes))
+    private fun index(bytes: ByteArray, repo: String): Store.Index {
+        val binary = repo.toHttpUrl().encodedPath.endsWith(".pb")
+        require(binary || !bytes.toString(Charsets.UTF_8).trimStart().startsWith("[")) {
+            "Legacy array repository index publishes no signing key and no JVM JAR"
+        }
+        return if (binary) Store.Index.parseFrom(unpack(bytes))
         else Store.Index.newBuilder().also {
             JsonFormat.parser().ignoringUnknownFields().merge(bytes.toString(Charsets.UTF_8), it)
         }.build()
+    }
 
     /** Offline parser uses the same path as network ingestion. Linked lists are fetched separately. */
     internal fun parse(bytes: ByteArray, repo: String): List<OnlineExtension> {
-        if (!repo.toHttpUrl().encodedPath.endsWith(".pb") && bytes.toString(Charsets.UTF_8).trimStart().startsWith("[")) {
-            return legacy(bytes, repo)
-        }
         val index = index(bytes, repo)
         require(index.hasExtensionList()) { "Extension index has no inline extension list" }
-        return extensions(index.extensionList, repo)
+        return extensions(index.extensionList, repo, index.signingKey)
     }
 
-    private fun extensions(list: Store.ExtensionList, repo: String): List<OnlineExtension> =
-        list.extensionsList.filter { supports(it.extensionLib) }.map { ext ->
-            require(ext.packageName.isNotBlank() && ext.versionCode in 1..Int.MAX_VALUE.toLong()) { "Invalid extension identity/version" }
-            require(ext.versionName.substringBeforeLast('.') == ext.extensionLib) { "Inconsistent extension API version" }
-            val languages = ext.sourcesList.map { it.language }.distinct()
-            OnlineExtension(
-                repo = repo.toHttpUrl().resolve(".").toString(), name = ext.name,
-                pkgName = ext.packageName, apkName = resolve(repo, ext.resources.apkUrl),
-                lang = languages.singleOrNull() ?: "all", versionCode = ext.versionCode.toInt(),
-                versionName = ext.versionName,
-                isNsfw = ext.contentWarningValue >= Store.ContentWarning.CONTENT_WARNING_MIXED_VALUE,
-                hasReadme = false, hasChangelog = false,
-                iconUrl = resolve(repo, ext.resources.iconUrl),
-                jarUrl = ext.resources.jarUrl.takeIf { it.isNotBlank() }?.let { resolve(repo, it) },
-                sources = ext.sourcesList.map { OnlineExtensionSource(it.name, it.language, it.id, it.homeUrl) },
-            )
-        }.also { entries ->
-            require(entries.map { it.pkgName }.distinct().size == entries.size) { "Duplicate extension package" }
+    private fun extensions(list: Store.ExtensionList, repo: String, signingKey: String): List<OnlineExtension> {
+        val seen = mutableSetOf<String>()
+        return list.extensionsList.filter { supports(it.extensionLib) }.mapNotNull { ext ->
+            runCatching {
+                require(ext.packageName.isNotBlank() && ext.versionCode in 1..Int.MAX_VALUE.toLong()) { "Invalid extension identity/version" }
+                require(ext.versionName.substringBeforeLast('.') == ext.extensionLib) { "Inconsistent extension API version" }
+                require(seen.add(ext.packageName)) { "Duplicate extension package" }
+                val languages = ext.sourcesList.map { it.language }.distinct()
+                OnlineExtension(
+                    repo = base(repo), name = ext.name,
+                    pkgName = ext.packageName, apkName = resolve(repo, ext.resources.apkUrl),
+                    lang = languages.singleOrNull() ?: "all", versionCode = ext.versionCode.toInt(),
+                    versionName = ext.versionName,
+                    isNsfw = ext.contentWarningValue >= Store.ContentWarning.CONTENT_WARNING_MIXED_VALUE,
+                    hasReadme = false, hasChangelog = false,
+                    iconUrl = resolve(repo, ext.resources.iconUrl),
+                    jarUrl = ext.resources.jarUrl.takeIf { it.isNotBlank() }?.let { resolve(repo, it) },
+                    sources = ext.sourcesList.map { OnlineExtensionSource(it.name, it.language, it.id, it.homeUrl) },
+                    signingKey = signingKey,
+                )
+            }.onFailure { logger.warn { "Skipping extension ${ext.packageName} from $repo: ${it.message}" } }.getOrNull()
         }
-
-    private fun legacy(bytes: ByteArray, repo: String): List<OnlineExtension> {
-        val base = repo.toHttpUrl().resolve(".").toString()
-        return json.decodeFromString<List<Legacy>>(bytes.toString(Charsets.UTF_8))
-            .filter { supports(it.version) }.map {
-                OnlineExtension(base, it.name.substringAfter("Tachiyomi: "), it.pkg,
-                    getApkUrl(base, it.apk), it.lang, it.code, it.version, it.nsfw == 1,
-                    it.hasReadme == 1, it.hasChangelog == 1,
-                    it.sources.map { source -> OnlineExtensionSource(source.name, source.lang, source.id, source.baseUrl) },
-                    "${base}icon/${it.pkg}.png")
-            }
     }
 
     private fun resolve(repo: String, resource: String): String {
         require(resource.isNotBlank()) { "Missing extension resource URL" }
         return requireNotNull(repo.toHttpUrl().resolve(resource)) { "Invalid extension resource URL" }.toString()
     }
-
-    fun getApkUrl(repo: String, apkName: String): String =
-        if (apkName.startsWith("https://") || apkName.startsWith("http://")) apkName.toHttpUrl().toString()
-        else resolve(repo, "apk/$apkName")
 }
