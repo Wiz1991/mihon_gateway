@@ -23,10 +23,12 @@ import org.slf4j.MDC
 object Telemetry {
     private val logger = KotlinLogging.logger {}
 
-    lateinit var openTelemetry: OpenTelemetry
+    // Every entry point that is not Main — tests, tooling — traces into a no-op until init()
+    // replaces these, so a span is never the reason a call fails.
+    var openTelemetry: OpenTelemetry = OpenTelemetry.noop()
         private set
 
-    lateinit var tracer: Tracer
+    var tracer: Tracer = openTelemetry.getTracer("mihon-gateway")
         private set
 
     fun init() {
