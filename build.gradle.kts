@@ -147,6 +147,7 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    environment("DATA_DIR", "$projectDir/build/test-data/data")
 }
 
 kotlin {

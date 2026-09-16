@@ -35,3 +35,9 @@ dependencies {
 
     testImplementation(kotlin("test"))
 }
+
+tasks.test {
+    useJUnitPlatform()
+    environment("DATA_DIR", "/srv/mihon-data")
+    filter { isFailOnNoMatchingTests = false }
+}

@@ -52,7 +52,7 @@ class InstallationTest : BaseTest() {
         PackageTools.jarLoaderMap.values.forEach { it.close() }
         PackageTools.jarLoaderMap.clear()
         StatelessState.clear()
-        File(dirs.extensionsRoot).deleteRecursively()
+        File(dirs.extensionsRoot).deleteRecursively(); File(dirs.extensionsRoot).mkdirs()
     }
 
     private fun body(
