@@ -115,7 +115,8 @@ data class ExtensionMetadata(
     val iconUrl: String,
     val repo: String?,
     val apkName: String,
-    val classFQName: String
+    val classFQName: String,
+    val signingKey: String = ""
 )
 
 @Serializable

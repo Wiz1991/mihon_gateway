@@ -56,9 +56,7 @@ dependencies {
     implementation("org.jsoup:jsoup:1.21.2")
     implementation("com.github.null2264:injekt-koin:ee267b2e27")
 
-    // Dex2Jar for APK → JAR conversion
-    implementation("de.femtopedia.dex2jar:dex-translator:2.4.32")
-    implementation("de.femtopedia.dex2jar:dex-tools:2.4.32")
+    // Bytecode rewriting for repository JARs
     implementation("org.ow2.asm:asm:9.8")
     implementation("org.ow2.asm:asm-commons:9.8")
 

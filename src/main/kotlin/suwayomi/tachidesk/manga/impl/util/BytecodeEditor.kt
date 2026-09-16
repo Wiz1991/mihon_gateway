@@ -15,13 +15,6 @@ import java.nio.file.Path
 object BytecodeEditor {
     /** Preserve stack frames, descriptors and modern class attributes while remapping Android types. */
     fun fixAndroidClasses(jarFile: Path) {
-        // Verify the downloaded archive before transforming its signed bytes. The resulting
-        // local runtime artifact cannot retain signatures for its original class bytes.
-        java.util.jar.JarFile(jarFile.toFile(), true).use { jar ->
-            jar.entries().asSequence().filter { !it.isDirectory }.forEach { entry ->
-                jar.getInputStream(entry).use { it.transferTo(java.io.OutputStream.nullOutputStream()) }
-            }
-        }
         FileSystems.newFileSystem(jarFile, null as ClassLoader?).use { jar ->
             val meta = jar.getPath("/META-INF")
             if (Files.isDirectory(meta)) Files.list(meta).use { entries ->

@@ -9,28 +9,70 @@ package suwayomi.tachidesk.manga.impl.extension.github
 import com.google.protobuf.util.JsonFormat
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
-import eu.kanade.tachiyomi.network.awaitSuccess
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.suspendCancellableCoroutine
 import moe.radar.mihon_gateway.extension.store.Store
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.internal.closeQuietly
 import uy.kohesive.injekt.injectLazy
+import java.io.IOException
+import kotlin.coroutines.resumeWithException
 
 object ExtensionGithubApi {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val logger = KotlinLogging.logger {}
     private val network: NetworkHelper by injectLazy()
+    private val loopback = setOf("localhost", "127.0.0.1", "::1")
     private const val MAX_BYTES = 16 * 1024 * 1024
+    private const val MAX_HOPS = 5
 
-    @Serializable
-    private data class Legacy(
-        val name: String, val pkg: String, val apk: String, val lang: String,
-        val code: Int, val version: String, val nsfw: Int,
-        val hasReadme: Int = 0, val hasChangelog: Int = 0,
-        val sources: List<LegacySource> = emptyList(),
-    )
+    private val client by lazy { plain(network.client) }
 
-    @Serializable
-    private data class LegacySource(val name: String, val lang: String, val id: Long, val baseUrl: String)
+    /**
+     * An index and the artifacts it names are the only trust anchor there is, so they may not
+     * travel in the clear: a plaintext hop lets anyone on the path publish their own signing key.
+     */
+    fun secure(url: String) {
+        val parsed = url.toHttpUrl()
+        require(parsed.isHttps || parsed.host in loopback) { "Extension URL must use https: $url" }
+    }
+
+    /** OkHttp checks nothing about a redirect target, so extension fetches follow hops by hand. */
+    fun plain(client: OkHttpClient): OkHttpClient =
+        client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
+    suspend fun hop(client: OkHttpClient, request: Request): Response {
+        var current = request
+        repeat(MAX_HOPS) {
+            secure(current.url.toString())
+            val response = send(client.newCall(current))
+            val location = if (response.isRedirect) response.header("Location") else null
+            if (location == null) return response
+            response.close()
+            val target = requireNotNull(current.url.resolve(location)) { "Invalid redirect target: $location" }
+            current = current.newBuilder().url(target).build()
+        }
+        throw IllegalArgumentException("Too many redirects for ${request.url}")
+    }
+
+    private suspend fun send(call: Call): Response = suspendCancellableCoroutine { continuation ->
+        call.enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) {
+                continuation.resume(response) { _, closing, _ -> closing.closeQuietly() }
+            }
+
+            override fun onFailure(call: Call, e: IOException) {
+                if (!continuation.isCancelled) continuation.resumeWithException(e)
+            }
+        })
+        continuation.invokeOnCancellation { runCatching { call.cancel() } }
+    }
+
+    fun base(repo: String): String = repo.toHttpUrl().toString()
 
     internal fun supports(version: String): Boolean {
         val parts = version.split('.')
@@ -40,9 +82,6 @@ object ExtensionGithubApi {
 
     suspend fun findExtensions(repo: String): List<OnlineExtension> {
         val bytes = download(repo)
-        if (!repo.toHttpUrl().encodedPath.endsWith(".pb") && bytes.toString(Charsets.UTF_8).trimStart().startsWith("[")) {
-            return legacy(bytes, repo)
-        }
         val index = index(bytes, repo)
         val list = when (index.extensionsCase) {
             Store.Index.ExtensionsCase.EXTENSIONLIST -> index.extensionList
@@ -56,13 +95,16 @@ object ExtensionGithubApi {
             }
             else -> error("Extension index has no extension list")
         }
-        return extensions(list, repo)
+        return extensions(list, repo, index.signingKey)
     }
 
-    private suspend fun download(url: String): ByteArray = network.client.newCall(GET(url)).awaitSuccess().use {
-        val bytes = it.body.byteStream().readNBytes(MAX_BYTES + 1)
-        require(bytes.size <= MAX_BYTES) { "Extension index exceeds 16 MiB" }
-        bytes
+    private suspend fun download(url: String): ByteArray {
+        return hop(client, GET(url)).use {
+            check(it.isSuccessful) { "Extension index request failed: HTTP ${it.code}" }
+            val bytes = it.body.byteStream().readNBytes(MAX_BYTES + 1)
+            require(bytes.size <= MAX_BYTES) { "Extension index exceeds 16 MiB" }
+            bytes
+        }
     }
 
     private fun unpack(bytes: ByteArray): ByteArray {

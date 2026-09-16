@@ -28,4 +28,5 @@ data class OnlineExtension(
     val sources: List<OnlineExtensionSource>,
     val iconUrl: String,
     val jarUrl: String? = null,
+    val signingKey: String = "",
 )
