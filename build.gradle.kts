@@ -36,6 +36,7 @@ dependencies {
     // OkHttp (match Suwayomi versions exactly)
     implementation("com.squareup.okhttp3:okhttp:5.2.1")
     implementation("com.squareup.okhttp3:okhttp-brotli:5.2.1")
+    implementation("com.squareup.okhttp3:okhttp-zstd:5.2.1")
     implementation("com.squareup.okhttp3:logging-interceptor:5.2.1")
     implementation("com.squareup.okio:okio:3.16.2")
 
