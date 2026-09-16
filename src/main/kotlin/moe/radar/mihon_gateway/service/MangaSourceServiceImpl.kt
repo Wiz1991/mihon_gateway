@@ -541,20 +541,24 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 memo = memo(request.memo)
             }
 
-            val details = try {
-                source.getMangaUpdate(sManga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+            val context = "sourceId=${request.sourceId}, url=${request.mangaUrl}"
+
+            // Source returns a new SManga with metadata only — URL and title are never set on the result,
+            // and the conversion reading either unset lateinit throws, so both are restored from the
+            // request (same as Suwayomi keeping them from DB) inside the handler that maps the failure.
+            try {
+                val details =
+                    source.getMangaUpdate(sManga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+                if (runCatching { details.url }.getOrNull().isNullOrBlank()) details.url = request.mangaUrl
+                if (runCatching { details.title }.getOrNull().isNullOrBlank()) details.title = request.mangaTitle
+                details.toProto(request.sourceId)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: LinkageError) {
+                fail(e, "manga details", context)
             } catch (e: Exception) {
-                logger.error(e) { "getMangaDetails failed for sourceId=${request.sourceId}, url=${request.mangaUrl}" }
-                fail(e, "manga details")
+                fail(e, "manga details", context)
             }
-
-            // Source returns a new SManga with metadata only — URL is never set on the result.
-            // Preserve the original URL from the request (same as Suwayomi keeping it from DB).
-            if (runCatching { details.url }.getOrNull().isNullOrBlank()) details.url = request.mangaUrl
-
-            details.toProto(request.sourceId)
         }
     }
 
@@ -570,36 +574,35 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
             span.setAttribute("request.query", request.query)
             span.setAttribute("request.page", request.page.toLong())
 
-            // Fetch search results — some sources throw 404 on no results
-            val results = try {
-                source.getSearchManga(
+            val context = "sourceId=${request.sourceId}, query=${request.query}"
+
+            // Some sources throw 404 on no results. The conversion stays inside the try: a result whose
+            // lateinit title or url the listing parser left unset must fail the call, not the process.
+            try {
+                val results = source.getSearchManga(
                     page = request.page,
                     query = request.query,
                     filters = FilterList()
                 )
+                span.setAttribute("results.count", results.mangas.size.toLong())
+                SearchMangaResponse.newBuilder()
+                    .addAllManga(results.mangas.map { it.toProto(request.sourceId) })
+                    .setHasNextPage(results.hasNextPage)
+                    .build()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: HttpException) {
                 if (e.code == 404 && request.page > 1) {
                     logger.debug { "searchManga returned 404 past page 1, treating as end of results" }
-                    return@withSourceSpan SearchMangaResponse.newBuilder().setHasNextPage(false).build()
+                    SearchMangaResponse.newBuilder().setHasNextPage(false).build()
+                } else {
+                    fail(e, "search")
                 }
-                fail(e, "search")
+            } catch (e: LinkageError) {
+                fail(e, "search", context)
             } catch (e: Exception) {
-                logger.error(e) { "searchManga failed for sourceId=${request.sourceId}" }
-                fail(e, "search")
+                fail(e, "search", context)
             }
-
-            span.setAttribute("results.count", results.mangas.size.toLong())
-
-            val mangaList = results.mangas.map { sManga ->
-                sManga.toProto(request.sourceId)
-            }
-
-            SearchMangaResponse.newBuilder()
-                .addAllManga(mangaList)
-                .setHasNextPage(results.hasNextPage)
-                .build()
         }
     }
 
@@ -614,33 +617,31 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getPopularManga", request.sourceId, source.name) { span ->
             span.setAttribute("request.page", request.page.toLong())
 
+            val context = "sourceId=${request.sourceId}, page=${request.page}"
+
             // Sources that 404 past their last listing page end the crawl instead of failing it. A 404
             // on the first page is a broken listing, not an empty one, and must reach the caller.
-            val results = try {
-                source.getPopularManga(request.page)
+            try {
+                val results = source.getPopularManga(request.page)
+                span.setAttribute("results.count", results.mangas.size.toLong())
+                GetPopularMangaResponse.newBuilder()
+                    .addAllManga(results.mangas.map { it.toProto(request.sourceId) })
+                    .setHasNextPage(results.hasNextPage)
+                    .build()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: HttpException) {
                 if (e.code == 404 && request.page > 1) {
                     logger.debug { "getPopularManga returned 404 past page 1, treating as end of listing" }
-                    return@withSourceSpan GetPopularMangaResponse.newBuilder().setHasNextPage(false).build()
+                    GetPopularMangaResponse.newBuilder().setHasNextPage(false).build()
+                } else {
+                    fail(e, "popular listing")
                 }
-                fail(e, "popular listing")
+            } catch (e: LinkageError) {
+                fail(e, "popular listing", context)
             } catch (e: Exception) {
-                logger.error(e) { "getPopularManga failed for sourceId=${request.sourceId}" }
-                fail(e, "popular listing")
+                fail(e, "popular listing", context)
             }
-
-            span.setAttribute("results.count", results.mangas.size.toLong())
-
-            val mangaList = results.mangas.map { sManga ->
-                sManga.toProto(request.sourceId)
-            }
-
-            GetPopularMangaResponse.newBuilder()
-                .addAllManga(mangaList)
-                .setHasNextPage(results.hasNextPage)
-                .build()
         }
     }
 
@@ -663,33 +664,31 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getLatestManga", request.sourceId, source.name) { span ->
             span.setAttribute("request.page", request.page.toLong())
 
+            val context = "sourceId=${request.sourceId}, page=${request.page}"
+
             // Sources that 404 past their last listing page end the crawl instead of failing it. A 404
             // on the first page is a broken listing, not an empty one, and must reach the caller.
-            val results = try {
-                source.getLatestUpdates(request.page)
+            try {
+                val results = source.getLatestUpdates(request.page)
+                span.setAttribute("results.count", results.mangas.size.toLong())
+                GetLatestMangaResponse.newBuilder()
+                    .addAllManga(results.mangas.map { it.toProto(request.sourceId) })
+                    .setHasNextPage(results.hasNextPage)
+                    .build()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: HttpException) {
                 if (e.code == 404 && request.page > 1) {
                     logger.debug { "getLatestManga returned 404 past page 1, treating as end of listing" }
-                    return@withSourceSpan GetLatestMangaResponse.newBuilder().setHasNextPage(false).build()
+                    GetLatestMangaResponse.newBuilder().setHasNextPage(false).build()
+                } else {
+                    fail(e, "latest listing")
                 }
-                fail(e, "latest listing")
+            } catch (e: LinkageError) {
+                fail(e, "latest listing", context)
             } catch (e: Exception) {
-                logger.error(e) { "getLatestManga failed for sourceId=${request.sourceId}" }
-                fail(e, "latest listing")
+                fail(e, "latest listing", context)
             }
-
-            span.setAttribute("results.count", results.mangas.size.toLong())
-
-            val mangaList = results.mangas.map { sManga ->
-                sManga.toProto(request.sourceId)
-            }
-
-            GetLatestMangaResponse.newBuilder()
-                .addAllManga(mangaList)
-                .setHasNextPage(results.hasNextPage)
-                .build()
         }
     }
 
@@ -713,8 +712,26 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 memo = memo(request.memo)
             }
 
-            val chapters = try {
-                source.getMangaUpdate(sManga, emptyList(), fetchDetails = false, fetchChapters = true).chapters
+            val context = "sourceId=${request.sourceId}, url=${request.mangaUrl}"
+
+            // Number parsing and conversion both read the chapter's lateinit name and url, so they stay
+            // inside the try: a chapter the parser left half-built fails the call, not the process.
+            try {
+                val chapters =
+                    source.getMangaUpdate(sManga, emptyList(), fetchDetails = false, fetchChapters = true).chapters
+                if (request.mangaTitle.isNotEmpty()) {
+                    chapters.forEach { chapter ->
+                        chapter.chapter_number = ChapterRecognition.parseChapterNumber(
+                            request.mangaTitle,
+                            chapter.name,
+                            chapter.chapter_number.toDouble(),
+                        ).toFloat()
+                    }
+                }
+                span.setAttribute("results.count", chapters.size.toLong())
+                ChapterListResponse.newBuilder()
+                    .addAllChapters(chapters.map { it.toProto() })
+                    .build()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: LicensedMangaChaptersException) {
@@ -723,31 +740,11 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                     ErrorCode.MANGA_LICENSED,
                     "Manga is licensed — no chapters available"
                 )
+            } catch (e: LinkageError) {
+                fail(e, "chapter list", context)
             } catch (e: Exception) {
-                logger.error(e) { "getChapterList failed for sourceId=${request.sourceId}, url=${request.mangaUrl}" }
-                throw grpcError(
-                    Status.INTERNAL,
-                    ErrorCode.FETCH_FAILED,
-                    "Failed to fetch chapter list: ${e.message}"
-                )
+                fail(e, "chapter list", context)
             }
-
-            val mangaTitle = request.mangaTitle
-            if (mangaTitle.isNotEmpty()) {
-                chapters.forEach { chapter ->
-                    chapter.chapter_number = ChapterRecognition.parseChapterNumber(
-                        mangaTitle,
-                        chapter.name,
-                        chapter.chapter_number.toDouble(),
-                    ).toFloat()
-                }
-            }
-
-            span.setAttribute("results.count", chapters.size.toLong())
-
-            ChapterListResponse.newBuilder()
-                .addAllChapters(chapters.map { it.toProto() })
-                .build()
         }
     }
 
@@ -769,25 +766,26 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 memo = memo(request.memo)
             }
 
-            val pages = try {
-                source.getPageList(sChapter)
+            val context = "sourceId=${request.sourceId}, url=${request.chapterUrl}"
+
+            try {
+                val pages = source.getPageList(sChapter)
+                span.setAttribute("results.count", pages.size.toLong())
+                PageListResponse.newBuilder()
+                    .addAllPages(pages.map { page ->
+                        moe.radar.mihon_gateway.proto.Page.newBuilder()
+                            .setIndex(page.index)
+                            .setImageUrl(page.imageUrl ?: page.url)
+                            .build()
+                    })
+                    .build()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: LinkageError) {
+                fail(e, "page list", context)
             } catch (e: Exception) {
-                logger.error(e) { "getPageList failed for sourceId=${request.sourceId}, url=${request.chapterUrl}" }
-                fail(e, "page list")
+                fail(e, "page list", context)
             }
-
-            span.setAttribute("results.count", pages.size.toLong())
-
-            PageListResponse.newBuilder()
-                .addAllPages(pages.map { page ->
-                    moe.radar.mihon_gateway.proto.Page.newBuilder()
-                        .setIndex(page.index)
-                        .setImageUrl(page.imageUrl ?: page.url)
-                        .build()
-                })
-                .build()
         }
     }
 
@@ -807,8 +805,16 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
     /**
      * One mapping for provider failures: the source being down is never a gateway bug, and a
      * series the source no longer serves is absent, not an outage the caller should keep retrying.
+     * A LinkageError an extension raises (a missing class, a rejected verify) fails the call the
+     * same way instead of leaving the caller an empty UNKNOWN. A VirtualMachineError is not caught
+     * anywhere: a broken JVM must kill the process, not report a clean per-call failure.
      */
-    private fun fail(e: Exception, call: String): Nothing = when (e) {
+    private fun fail(e: Throwable, call: String, context: String): Nothing {
+        logger.error(e) { "$call failed for $context: ${e.javaClass.name}: ${e.message}" }
+        fail(e, call)
+    }
+
+    private fun fail(e: Throwable, call: String): Nothing = when (e) {
         is HttpException -> throw grpcHttpError(e.code, call)
         else -> throw grpcError(Status.INTERNAL, ErrorCode.FETCH_FAILED, "$call failed: ${e.message}")
     }
