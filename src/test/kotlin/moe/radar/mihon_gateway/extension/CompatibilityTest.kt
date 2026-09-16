@@ -1,5 +1,6 @@
 package moe.radar.mihon_gateway.extension
 
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.*
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.runBlocking
@@ -27,7 +28,9 @@ class CompatibilityTest : BaseTest() {
         val binary = ExtensionGithubApi.parse(fixture("index.pb"), "$repo.pb")
         val json = ExtensionGithubApi.parse(fixture("index.json"), "$repo.json")
         assertTrue(binary.size > 1000)
-        assertEquals(binary, json)
+        assertEquals(binary.map { it.copy(repo = "") }, json.map { it.copy(repo = "") })
+        assertEquals("$repo.pb", binary.first().repo)
+        assertEquals("$repo.json", json.first().repo)
         val asura = binary.single { it.pkgName.endsWith(".asurascans") }
         assertEquals("1.6.69", asura.versionName)
         assertTrue(asura.apkName.startsWith("https://github.com/keiyoushi/extensions/releases/download/"))
@@ -44,10 +47,38 @@ class CompatibilityTest : BaseTest() {
         assertFails { ExtensionGithubApi.parse("{}".toByteArray(), "$repo.json") }
     }
 
-    @Test fun `legacy repositories still resolve relative APK paths`() {
-        val parsed = ExtensionGithubApi.parse("""[{"name":"Tachiyomi: Old","pkg":"example.old","apk":"old.apk","lang":"en","code":1,"version":"1.4.1","nsfw":0}]""".toByteArray(), "https://example.com/repo/index.json")
-        assertEquals("https://example.com/repo/apk/old.apk", parsed.single().apkName)
-        assertEquals(parsed.single().apkName, ExtensionGithubApi.getApkUrl("https://elsewhere/", parsed.single().apkName))
+    @Test fun `a malformed index entry is skipped without losing the rest`() {
+        val entries = listOf(
+            """{"name":"Mismatched","packageName":"example.mismatched","extensionLib":"1.6","versionCode":"1","versionName":"9.9.9","resources":{"apkUrl":"a.apk","iconUrl":"a.png"},"sources":[]}""",
+            """{"name":"Nameless","packageName":"","extensionLib":"1.6","versionCode":"2","versionName":"1.6.2","resources":{"apkUrl":"b.apk","iconUrl":"b.png"},"sources":[]}""",
+            """{"name":"Good","packageName":"example.good","extensionLib":"1.6","versionCode":"3","versionName":"1.6.3","resources":{"apkUrl":"good.apk","iconUrl":"good.png"},"sources":[{"id":"7","name":"Good","language":"en"}]}""",
+            """{"name":"Repeat","packageName":"example.good","extensionLib":"1.6","versionCode":"4","versionName":"1.6.4","resources":{"apkUrl":"repeat.apk","iconUrl":"repeat.png"},"sources":[]}""",
+        )
+        val parsed = ExtensionGithubApi.parse(
+            """{"signingKey":"cafebabe","extensionList":{"extensions":[${entries.joinToString(",")}]}}""".toByteArray(),
+            "https://example.com/repo/index.json",
+        )
+        assertEquals(listOf("example.good"), parsed.map { it.pkgName })
+        assertEquals(3, parsed.single().versionCode)
+        assertEquals("cafebabe", parsed.single().signingKey)
+    }
+
+    @Test fun `a legacy array repository is refused instead of listing extensions nothing can install`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            ExtensionGithubApi.parse("""[{"name":"Tachiyomi: Old","pkg":"example.old","apk":"old.apk","lang":"en","code":1,"version":"1.4.1","nsfw":0}]""".toByteArray(), "https://example.com/repo/index.json")
+        }
+        assertEquals("Legacy array repository index publishes no signing key and no JVM JAR", error.message)
+    }
+
+    @Test fun `plaintext repository and artifact URLs are refused`() {
+        assertEquals(
+            "Extension URL must use https: http://mirror.example/index.json",
+            assertFailsWith<IllegalArgumentException> {
+                ExtensionGithubApi.secure("http://mirror.example/index.json")
+            }.message,
+        )
+        ExtensionGithubApi.secure("https://mirror.example/index.json")
+        ExtensionGithubApi.secure("http://127.0.0.1:8080/index.json")
     }
 
     private open class Modern : HttpSource() {
@@ -93,7 +124,8 @@ class CompatibilityTest : BaseTest() {
 
     @Test fun `bad memo fails before provider invocation`() = runBlocking {
         val source = Modern(); StatelessState.loadedSources[source.id] = source
-        for (memo in listOf("[]", "null", "broken", "{", " ".repeat(65536) + "{}")) {
+        val nested = """{"a":""" + "[".repeat(5000) + "]".repeat(5000) + "}"
+        for (memo in listOf("[]", "null", "broken", "{", " ".repeat(65536) + "{}", nested)) {
             val error = assertFailsWith<io.grpc.StatusException> {
                 MangaSourceServiceImpl().getMangaDetails(GetMangaDetailsRequest.newBuilder()
                     .setSourceId(source.id).setMangaUrl("/manga").setMemo(memo).build())
@@ -101,6 +133,145 @@ class CompatibilityTest : BaseTest() {
             assertEquals(io.grpc.Status.Code.INVALID_ARGUMENT, error.status.code)
         }
         assertTrue(source.flags.isEmpty())
+    }
+
+    private class Exhausted : HttpSource() {
+        override val name = "Exhausted"
+        override val lang = "en"
+        override val baseUrl = "https://example.com"
+        override val supportsLatest = true
+        override suspend fun getPopularManga(page: Int): MangasPage = throw HttpException(404)
+        override suspend fun getLatestUpdates(page: Int): MangasPage = throw HttpException(404)
+        override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage =
+            throw HttpException(404)
+        override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate =
+            throw HttpException(404)
+        override suspend fun getPageList(chapter: SChapter): List<eu.kanade.tachiyomi.source.model.Page> =
+            throw HttpException(404)
+    }
+
+    private class Broken : HttpSource() {
+        override val name = "Broken"
+        override val lang = "en"
+        override val baseUrl = "https://example.com"
+        override val supportsLatest = true
+        override suspend fun getPopularManga(page: Int): MangasPage = throw HttpException(503)
+        override suspend fun getLatestUpdates(page: Int): MangasPage = throw HttpException(503)
+        override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage =
+            throw HttpException(503)
+        override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate =
+            throw HttpException(503)
+        override suspend fun getPageList(chapter: SChapter): List<eu.kanade.tachiyomi.source.model.Page> =
+            throw HttpException(503)
+    }
+
+    @Test fun `a 404 past the last listing page ends the crawl and reports the series as absent`(): Unit = runBlocking {
+        val source = Exhausted()
+        StatelessState.loadedSources[source.id] = source
+        val service = MangaSourceServiceImpl()
+
+        val popular = service.getPopularManga(GetPopularMangaRequest.newBuilder()
+            .setSourceId(source.id).setPage(9).build())
+        assertTrue(popular.mangaList.isEmpty())
+        assertFalse(popular.hasNextPage)
+
+        val latest = service.getLatestManga(GetLatestMangaRequest.newBuilder()
+            .setSourceId(source.id).setPage(9).build())
+        assertTrue(latest.mangaList.isEmpty())
+        assertFalse(latest.hasNextPage)
+
+        val search = service.searchManga(SearchMangaRequest.newBuilder()
+            .setSourceId(source.id).setQuery("anything").setPage(9).build())
+        assertTrue(search.mangaList.isEmpty())
+        assertFalse(search.hasNextPage)
+
+        val details = assertFailsWith<io.grpc.StatusException> {
+            service.getMangaDetails(GetMangaDetailsRequest.newBuilder()
+                .setSourceId(source.id).setMangaUrl("/manga").build())
+        }
+        assertEquals("manga details: source returned HTTP 404", details.status.description)
+        assertEquals(io.grpc.Status.Code.NOT_FOUND, details.status.code)
+        val chapters = assertFailsWith<io.grpc.StatusException> {
+            service.getChapterList(GetChapterListRequest.newBuilder()
+                .setSourceId(source.id).setMangaUrl("/manga").build())
+        }
+        assertEquals("chapter list: source returned HTTP 404", chapters.status.description)
+        assertEquals(io.grpc.Status.Code.NOT_FOUND, chapters.status.code)
+        val pages = assertFailsWith<io.grpc.StatusException> {
+            service.getPageList(GetPageListRequest.newBuilder()
+                .setSourceId(source.id).setChapterUrl("/chapter").build())
+        }
+        assertEquals("page list: source returned HTTP 404", pages.status.description)
+        assertEquals(io.grpc.Status.Code.NOT_FOUND, pages.status.code)
+    }
+
+    @Test fun `a 404 on the first listing page fails instead of reporting a source without content`(): Unit = runBlocking {
+        val source = Exhausted()
+        StatelessState.loadedSources[source.id] = source
+        val service = MangaSourceServiceImpl()
+
+        val popular = assertFailsWith<io.grpc.StatusException> {
+            service.getPopularManga(GetPopularMangaRequest.newBuilder()
+                .setSourceId(source.id).setPage(1).build())
+        }
+        assertEquals("popular listing: source returned HTTP 404", popular.status.description)
+        assertEquals(io.grpc.Status.Code.NOT_FOUND, popular.status.code)
+
+        val latest = assertFailsWith<io.grpc.StatusException> {
+            service.getLatestManga(GetLatestMangaRequest.newBuilder()
+                .setSourceId(source.id).setPage(1).build())
+        }
+        assertEquals("latest listing: source returned HTTP 404", latest.status.description)
+
+        val search = assertFailsWith<io.grpc.StatusException> {
+            service.searchManga(SearchMangaRequest.newBuilder()
+                .setSourceId(source.id).setQuery("anything").setPage(1).build())
+        }
+        assertEquals("search: source returned HTTP 404", search.status.description)
+    }
+
+    @Test fun `a server error is never read as the end of a listing`(): Unit = runBlocking {
+        val source = Broken()
+        StatelessState.loadedSources[source.id] = source
+        val service = MangaSourceServiceImpl()
+
+        val popular = assertFailsWith<io.grpc.StatusException> {
+            service.getPopularManga(GetPopularMangaRequest.newBuilder()
+                .setSourceId(source.id).setPage(9).build())
+        }
+        assertEquals("popular listing: source returned HTTP 503", popular.status.description)
+
+        val latest = assertFailsWith<io.grpc.StatusException> {
+            service.getLatestManga(GetLatestMangaRequest.newBuilder()
+                .setSourceId(source.id).setPage(9).build())
+        }
+        assertEquals("latest listing: source returned HTTP 503", latest.status.description)
+
+        val search = assertFailsWith<io.grpc.StatusException> {
+            service.searchManga(SearchMangaRequest.newBuilder()
+                .setSourceId(source.id).setQuery("anything").setPage(9).build())
+        }
+        assertEquals("search: source returned HTTP 503", search.status.description)
+
+        val chapters = assertFailsWith<io.grpc.StatusException> {
+            service.getChapterList(GetChapterListRequest.newBuilder()
+                .setSourceId(source.id).setMangaUrl("/manga").build())
+        }
+        assertEquals("chapter list: source returned HTTP 503", chapters.status.description)
+        assertEquals(io.grpc.Status.Code.UNAVAILABLE, chapters.status.code)
+
+        val details = assertFailsWith<io.grpc.StatusException> {
+            service.getMangaDetails(GetMangaDetailsRequest.newBuilder()
+                .setSourceId(source.id).setMangaUrl("/manga").build())
+        }
+        assertEquals(io.grpc.Status.Code.UNAVAILABLE, details.status.code)
+
+        val pages = assertFailsWith<io.grpc.StatusException> {
+            service.getPageList(GetPageListRequest.newBuilder()
+                .setSourceId(source.id).setChapterUrl("/chapter").build())
+        }
+        assertEquals("page list: source returned HTTP 503", pages.status.description)
+        assertEquals(io.grpc.Status.Code.UNAVAILABLE, pages.status.code)
     }
 
     @Test fun `modern caller still invokes old Rx extension methods only when requested`() = runBlocking {

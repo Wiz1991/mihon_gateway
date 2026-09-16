@@ -23,6 +23,26 @@
     "tachiyomi-en.flamecomics-v1.4.50.jar": {
       "url": "https://github.com/keiyoushi/extensions/releases/download/19c8e5f-0/tachiyomi-en.flamecomics-v1.4.50.jar",
       "sha256": "9f3a726cb75df2a7bcd7f8b36c90fffb7f1ba00cb9a1939a22f0204eeb234a77"
+    },
+    "tachiyomi-en.tritiniascans-v1.6.58.apk": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/6ca40f6-1/tachiyomi-en.tritiniascans-v1.6.58.apk",
+      "sha256": "807c2683cba27b1b1b3ff2b4d33344928ca140d3e76e97921509fd3c5e17fa01",
+      "capturedAt": "2026-09-16"
+    },
+    "tachiyomi-en.tritiniascans-v1.6.58.jar": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/19c8e5f-1/tachiyomi-en.tritiniascans-v1.6.58.jar",
+      "sha256": "85c920713402180b958a8390a6dd4554596014ad1f84b710be71640842c68a86",
+      "capturedAt": "2026-09-16"
+    },
+    "tachiyomi-en.tritiniascans-v1.6.59.apk": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/41a3655/tachiyomi-en.tritiniascans-v1.6.59.apk",
+      "sha256": "52d7a68bcf9d2c24377c0c12fbe5f7e418a3a9ca0d988fe6c340bcaa7e13e2e0",
+      "capturedAt": "2026-09-16"
+    },
+    "tachiyomi-en.tritiniascans-v1.6.59.jar": {
+      "url": "https://github.com/keiyoushi/extensions/releases/download/41a3655/tachiyomi-en.tritiniascans-v1.6.59.jar",
+      "sha256": "9edf8625bacefe73550eb6b14c68e7713c13b9005d718c39a02364b398d70247",
+      "capturedAt": "2026-09-16"
     }
   }
 }
