@@ -534,12 +534,17 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getMangaDetails", request.sourceId, source.name, requestUrl = request.mangaUrl) { span ->
             span.setAttribute("request.manga_url", request.mangaUrl)
 
+            // STATELESS: Create empty SManga with just URL!
             val sManga = SManga.create().apply {
                 url = request.mangaUrl
+                title = request.mangaTitle
+                memo = memo(request.memo)
             }
 
             val details = try {
-                source.getMangaDetails(sManga)
+                source.getMangaUpdate(sManga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: HttpException) {
                 throw grpcHttpError(e.code, "Failed to fetch manga details from source")
             } catch (e: Exception) {
@@ -551,7 +556,10 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 )
             }
 
-            details.url = request.mangaUrl
+            // Source returns a new SManga with metadata only — URL is never set on the result.
+            // Preserve the original URL from the request (same as Suwayomi keeping it from DB).
+            if (runCatching { details.url }.getOrNull().isNullOrBlank()) details.url = request.mangaUrl
+
             details.toProto(request.sourceId)
         }
     }
@@ -568,12 +576,15 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
             span.setAttribute("request.query", request.query)
             span.setAttribute("request.page", request.page.toLong())
 
+            // Fetch search results — some sources throw 404 on no results
             val results = try {
                 source.getSearchManga(
                     page = request.page,
                     query = request.query,
                     filters = FilterList()
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: HttpException) {
                 if (e.code == 404) {
                     logger.info { "searchManga returned 404, treating as empty results" }
@@ -699,12 +710,17 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getChapterList", request.sourceId, source.name, requestUrl = request.mangaUrl) { span ->
             span.setAttribute("request.manga_url", request.mangaUrl)
 
+            // STATELESS: Create empty SManga with just URL
             val sManga = SManga.create().apply {
                 url = request.mangaUrl
+                title = request.mangaTitle
+                memo = memo(request.memo)
             }
 
             val chapters = try {
-                source.getChapterList(sManga)
+                source.getMangaUpdate(sManga, emptyList(), fetchDetails = false, fetchChapters = true).chapters
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: LicensedMangaChaptersException) {
                 throw grpcError(
                     Status.FAILED_PRECONDITION,
@@ -752,12 +768,17 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
         return withSourceSpan("getPageList", request.sourceId, source.name, requestUrl = request.chapterUrl) { span ->
             span.setAttribute("request.chapter_url", request.chapterUrl)
 
+            // STATELESS: Create empty SChapter with just URL
             val sChapter = SChapter.create().apply {
                 url = request.chapterUrl
+                name = request.chapterName
+                memo = memo(request.memo)
             }
 
             val pages = try {
                 source.getPageList(sChapter)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: HttpException) {
                 throw grpcHttpError(e.code, "Failed to fetch page list")
             } catch (e: Exception) {
@@ -795,6 +816,18 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 "Source $sourceId not found. Is the extension installed?"
             )
 
+    private fun memo(value: String): kotlinx.serialization.json.JsonObject {
+        if (value.isBlank()) return kotlinx.serialization.json.JsonObject(emptyMap())
+        if (value.toByteArray().size > 64 * 1024) throw io.grpc.Status.INVALID_ARGUMENT
+            .withDescription("memo exceeds 64 KiB").asException()
+        return try {
+            kotlinx.serialization.json.Json.parseToJsonElement(value) as? kotlinx.serialization.json.JsonObject
+                ?: throw IllegalArgumentException("memo must be an object")
+        } catch (e: IllegalArgumentException) {
+            throw io.grpc.Status.INVALID_ARGUMENT.withDescription("memo must be a JSON object").asException()
+        }
+    }
+
     // ==================== Helper Extensions ====================
 
     /**
@@ -815,6 +848,7 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
             .setStatus(this.status.toStatusString())
             .apply { thumbnailUrl?.let { setThumbnailUrl(it) } }
             .setInitialized(this.initialized)
+            .setMemo(this.memo.toString())
             .build()
     }
 
@@ -871,6 +905,7 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
             .setName(this.name)
             .setDateUpload(this.date_upload)
             .setChapterNumber(this.chapter_number)
+            .setMemo(this.memo.toString())
             .apply { this@toProto.scanlator?.let { setScanlator(it) } }
             .build()
     }

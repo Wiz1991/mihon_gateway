@@ -7,7 +7,11 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.ApplicationDirs
 import moe.radar.mihon_gateway.state.ExtensionMetadata
@@ -47,7 +51,7 @@ import kotlin.io.path.outputStream
  */
 object ExtensionManager {
     private val logger = KotlinLogging.logger {}
-    private val applicationDirs = ApplicationDirs.instance
+    private val applicationDirs: ApplicationDirs by uy.kohesive.injekt.injectLazy()
     private val networkHelper = NetworkHelper(CustomContext())
     private val reloadLocks = ConcurrentHashMap<String, ReentrantLock>()
 
@@ -64,14 +68,17 @@ object ExtensionManager {
 
         logger.info { "Fetching extension list from GitHub..." }
 
+        var successful = 0
         val extensions = repos.flatMap { repo ->
             runCatching {
-                ExtensionGithubApi.findExtensions(repo)
+                ExtensionGithubApi.findExtensions(repo).also { successful++ }
             }.onFailure {
+                if (it is CancellationException) throw it
                 logger.warn(it) { "Failed to fetch extensions from $repo" }
             }.getOrNull() ?: emptyList()
         }
 
+        check(repos.isEmpty() || successful > 0) { "All extension repositories failed; keeping the previous index" }
         StatelessState.updateExtensionListCache(extensions)
         updateInMemoryExtensionList(extensions)
 
@@ -94,8 +101,8 @@ object ExtensionManager {
             StatelessState.extensions[ext.pkgName] = ExtensionMetadata(
                 pkgName = ext.pkgName,
                 name = ext.name,
-                versionName = ext.versionName,
-                versionCode = ext.versionCode,
+                versionName = if (isInstalled) existing!!.versionName else ext.versionName,
+                versionCode = if (isInstalled) existing!!.versionCode else ext.versionCode,
                 lang = ext.lang,
                 isNsfw = ext.isNsfw,
                 isInstalled = isInstalled,
@@ -115,24 +122,34 @@ object ExtensionManager {
         logger.info { "Installing extension: $pkgName" }
 
         runCatching {
-            val extensionMeta = StatelessState.extensions[pkgName]
-                ?: throw IllegalArgumentException("Extension $pkgName not found in available extensions")
-
-            val repo = extensionMeta.repo
-                ?: throw IllegalArgumentException("Extension $pkgName has no repository URL")
-
-            // Download APK
-            val apkURL = ExtensionGithubApi.getApkUrl(repo, extensionMeta.apkName)
-            val apkName = Uri.parse(apkURL).lastPathSegment!!
-            val apkPath = "${applicationDirs.extensionsRoot}/$apkName"
-
-            downloadAPKFile(apkURL, apkPath)
-
-            // Convert to JAR and load
-            installAPK(apkPath, pkgName)
-
+            val available = StatelessState.extensionListCache?.firstOrNull { it.pkgName == pkgName }
+                ?: throw IllegalArgumentException("Extension $pkgName not found in current repository index")
+            val url = ExtensionGithubApi.getApkUrl(available.repo, available.apkName)
+            val name = Uri.parse(url).lastPathSegment
+                ?.takeIf { it.endsWith(".apk") && it != ".apk" && !it.contains('\\') }
+                ?: throw IllegalArgumentException("Invalid extension APK name")
+            val stage = Files.createTempDirectory(Path(applicationDirs.extensionsRoot), ".install-").toFile()
+            try {
+                val apk = File(stage, name)
+                downloadAPKFile(url, apk.path)
+                val suppliedJar = available.jarUrl?.let { jarUrl ->
+                    File(stage, apk.nameWithoutExtension + ".jar").also { downloadAPKFile(jarUrl, it.path) }
+                }
+                require(!available.versionName.startsWith("1.6.") || suppliedJar != null) {
+                    "API 1.6 requires a repository JVM JAR; the bundled dex converter cannot reliably convert modern coroutine bytecode"
+                }
+                reloadLocks.computeIfAbsent(pkgName) { ReentrantLock() }.withLock {
+                    val installed = StatelessState.extensions[pkgName]
+                    if (installed?.isInstalled == true && installed.versionCode >= available.versionCode) {
+                        return@withLock
+                    }
+                    installAPK(apk.path, pkgName, available.versionCode, suppliedJar)
+                }
+            } finally {
+                stage.deleteRecursively()
+            }
             "Extension $pkgName installed successfully"
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -142,17 +159,9 @@ object ExtensionManager {
         logger.debug { "Downloading APK from $url" }
 
         val request = GET(url, cache = CacheControl.FORCE_NETWORK)
-        val response = networkHelper.client.newCall(request).await()
-
-        if (!response.isSuccessful) {
-            throw Exception("Failed to download APK: ${response.code}")
-        }
-
-        File(savePath).outputStream().sink().buffer().use { sink ->
-            response.body.source().use { source ->
-                sink.writeAll(source)
-                sink.flush()
-            }
+        networkHelper.client.newCall(request).await().use { response ->
+            check(response.isSuccessful) { "Failed to download APK: ${response.code}" }
+            File(savePath).outputStream().use { output -> response.body.byteStream().copyTo(output) }
         }
 
         logger.debug { "APK downloaded to $savePath" }
@@ -161,7 +170,7 @@ object ExtensionManager {
     /**
      * Install APK: convert to JAR and load sources
      */
-    private fun installAPK(apkPath: String, pkgName: String): String {
+    private fun installAPK(apkPath: String, pkgName: String, expectedVersion: Int, suppliedJar: File?): String {
         val apkFile = File(apkPath)
         if (!apkFile.exists()) {
             throw IllegalArgumentException("APK file not found: $apkPath")
@@ -172,7 +181,7 @@ object ExtensionManager {
         val pkgNameFromApk = packageInfo.packageName
 
         if (pkgNameFromApk != pkgName) {
-            logger.warn { "Package name mismatch: expected $pkgName, got $pkgNameFromApk" }
+            throw IllegalArgumentException("Package name mismatch: expected $pkgName, got $pkgNameFromApk")
         }
 
         // Extract metadata
@@ -180,6 +189,7 @@ object ExtensionManager {
         val extName = packageInfo.applicationInfo.nonLocalizedLabel.toString()
         val versionName = packageInfo.versionName
         val versionCode = packageInfo.versionCode
+        require(versionCode == expectedVersion) { "APK version differs from repository index" }
 
         val hasExtensionFeature = packageInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
         if (!hasExtensionFeature) {
@@ -202,7 +212,7 @@ object ExtensionManager {
 
         // Validate lib version - extract from versionName (e.g., "1.4.0" -> 1.4)
         val libVersion = versionName.substringBeforeLast('.').toDoubleOrNull() ?: 0.0
-        if (libVersion !in LIB_VERSION_MIN..LIB_VERSION_MAX) {
+        if (!ExtensionGithubApi.supports(versionName)) {
             throw IllegalArgumentException(
                 "Extension lib version $libVersion is not supported (min: $LIB_VERSION_MIN, max: $LIB_VERSION_MAX)"
             )
@@ -210,17 +220,41 @@ object ExtensionManager {
 
         // Convert APK to JAR
         val jarName = apkFile.nameWithoutExtension + ".jar"
-        val jarPath = "${applicationDirs.extensionsRoot}/$jarName"
+        val stagedJar = File(apkFile.parentFile, jarName)
+        val jarPath = File(applicationDirs.extensionsRoot, jarName).path
 
         logger.debug { "Converting APK to JAR: $jarPath" }
-        dex2jar(apkPath, jarPath, applicationDirs.extensionsRoot)
+        if (suppliedJar == null) {
+            dex2jar(apkPath, stagedJar.path, applicationDirs.extensionsRoot)
+            extractAssetsFromApk(apkPath, stagedJar.path)
+        } else {
+            // Repository JARs retain Kotlin coroutine frames and already contain resources.
+            suwayomi.tachidesk.manga.impl.util.BytecodeEditor.fixAndroidClasses(stagedJar.toPath())
+        }
 
-        // Extract assets from APK and merge into JAR
-        logger.debug { "Extracting assets from APK" }
-        extractAssetsFromApk(apkPath, jarPath)
-
-        // Load sources from JAR
-        loadSourcesFromJar(jarPath, className, pkgNameFromApk)
+        // Prepare all sources before publishing any of them. Failed updates leave the prior
+        // live registry intact. Files use versioned names; restart chooses the highest version.
+        val finalApk = File(applicationDirs.extensionsRoot, apkFile.name)
+        val previousJar = StatelessState.loadedJars[pkgName]
+        require(previousJar != jarPath) { "Replacement must have a distinct versioned artifact" }
+        Files.move(apkFile.toPath(), finalApk.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.move(stagedJar.toPath(), Path(jarPath), StandardCopyOption.REPLACE_EXISTING)
+        val sources = try {
+            prepare(jarPath, className)
+        } catch (failure: Throwable) {
+            PackageTools.jarLoaderMap.remove(jarPath)?.close()
+            File(jarPath).delete()
+            finalApk.delete()
+            throw failure
+        }
+        StatelessState.removeSourcesByPkgName(pkgName)
+        sources.forEach { registerSource(it, pkgName) }
+        // Dropping our loader reference lets in-flight source instances keep it alive.
+        if (previousJar != null) {
+            PackageTools.jarLoaderMap.remove(previousJar)
+            File(previousJar).delete()
+            File(previousJar.removeSuffix(".jar") + ".apk").delete()
+        }
 
         // Update in-memory state
         val existing = StatelessState.extensions[pkgNameFromApk]
@@ -251,19 +285,22 @@ object ExtensionManager {
     private fun loadSourcesFromJar(jarPath: String, className: String, pkgName: String) {
         logger.debug { "Loading sources from $jarPath, class: $className" }
 
-        when (val instance = loadExtensionSources(jarPath, className)) {
-            is Source -> {
-                registerSource(instance as CatalogueSource, pkgName)
+        val sources = prepare(jarPath, className)
+        StatelessState.removeSourcesByPkgName(pkgName)
+        sources.forEach { registerSource(it, pkgName) }
+    }
+
+    private fun prepare(jarPath: String, className: String): List<CatalogueSource> {
+        val sources = when (val instance = loadExtensionSources(jarPath, className)) {
+            is CatalogueSource -> listOf(instance)
+            is SourceFactory -> instance.createSources().map {
+                it as? CatalogueSource ?: error("Extension source is not a CatalogueSource")
             }
-            is SourceFactory -> {
-                instance.createSources().forEach { source ->
-                    registerSource(source as CatalogueSource, pkgName)
-                }
-            }
-            else -> {
-                throw Exception("Unknown source class type: ${instance.javaClass}")
-            }
+            else -> error("Unknown extension class type: ${instance.javaClass}")
         }
+        require(sources.isNotEmpty()) { "Extension has no sources" }
+        require(sources.map { it.id }.distinct().size == sources.size) { "Duplicate extension source IDs" }
+        return sources
     }
 
     /**
@@ -301,7 +338,6 @@ object ExtensionManager {
                 ?: throw IllegalArgumentException("Extension $pkgName has no class name")
 
             logger.debug { "Reloading sources for $pkgName" }
-            StatelessState.removeSourcesByPkgName(pkgName)
             loadSourcesFromJar(jarPath, classFQName, pkgName)
             logger.info { "Reloaded sources for $pkgName" }
         } finally {
@@ -324,6 +360,8 @@ object ExtensionManager {
 
             // Remove JAR file
             File(jarPath).delete()
+            File(jarPath.removeSuffix(".jar") + ".apk").delete()
+            PackageTools.jarLoaderMap.remove(jarPath)
             StatelessState.loadedJars.remove(pkgName)
 
             // Update metadata
@@ -342,10 +380,9 @@ object ExtensionManager {
     suspend fun updateExtension(pkgName: String): Result<String> {
         logger.info { "Updating extension: $pkgName" }
 
-        // Uninstall first
-        uninstallExtension(pkgName).getOrThrow()
-
-        // Reinstall with latest version
+        if (StatelessState.extensions[pkgName]?.isInstalled != true) {
+            return Result.failure(IllegalArgumentException("Extension $pkgName is not installed"))
+        }
         return installExtension(pkgName)
     }
 
@@ -381,7 +418,10 @@ object ExtensionManager {
 
         logger.debug { "Found ${jarFiles.size} JAR files in extensions directory" }
 
-        jarFiles.forEach { jarFile ->
+        val ordered = jarFiles.sortedByDescending { file ->
+            runCatching { getPackageInfo(file.path.removeSuffix(".jar") + ".apk").versionCode }.getOrDefault(-1)
+        }
+        ordered.forEach { jarFile ->
             runCatching {
                 // Find corresponding APK
                 val apkName = jarFile.nameWithoutExtension + ".apk"
@@ -398,6 +438,8 @@ object ExtensionManager {
                 // Get package info from APK
                 val packageInfo = getPackageInfo(apkPath)
                 val pkgName = packageInfo.packageName
+                if (StatelessState.loadedJars.containsKey(pkgName)) return@runCatching
+                require(ExtensionGithubApi.supports(packageInfo.versionName)) { "Unsupported extension API" }
                 val appInfo = packageInfo.applicationInfo
                 val extName = appInfo.nonLocalizedLabel.toString()
                 val versionName = packageInfo.versionName
@@ -498,6 +540,7 @@ object ExtensionManager {
             while (zipEntry != null) {
                 if (zipEntry.name.startsWith("assets/") && !zipEntry.isDirectory) {
                     val assetFile = File(assetsFolder, zipEntry.name)
+                    require(assetFile.canonicalPath.startsWith(assetsFolder.canonicalPath + File.separator)) { "Invalid APK asset path" }
                     assetFile.parentFile.mkdirs()
                     FileOutputStream(assetFile).use { outputStream ->
                         zipInputStream.copyTo(outputStream)

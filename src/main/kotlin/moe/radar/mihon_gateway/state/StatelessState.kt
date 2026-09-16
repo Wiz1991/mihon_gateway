@@ -47,7 +47,7 @@ object StatelessState {
      * In-memory only; resets to default on restart.
      */
     val extensionRepos = CopyOnWriteArrayList(
-        listOf("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json")
+        listOf("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb")
     )
 
     /**
@@ -98,7 +98,7 @@ object StatelessState {
         extensionListCache = null
         extensionListCacheTime = 0
         extensionRepos.clear()
-        extensionRepos.add("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json")
+        extensionRepos.add("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb")
     }
 }
 

@@ -284,7 +284,7 @@ class ExtensionManagerTest : BaseTest() {
         val repos = ExtensionManager.listRepos()
         assertEquals(1, repos.size)
         assertEquals(
-            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
+            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb",
             repos[0]
         )
     }
@@ -297,7 +297,7 @@ class ExtensionManagerTest : BaseTest() {
 
         assertEquals(2, repos.size)
         assertTrue(repos.contains(customUrl))
-        assertTrue(repos.contains("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"))
+        assertTrue(repos.contains("https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"))
     }
 
     @Test
@@ -338,7 +338,7 @@ class ExtensionManagerTest : BaseTest() {
     @Test
     @DisplayName("removeRepo allows removing default keiyoushi repo")
     fun testRemoveDefaultRepo() {
-        val defaultUrl = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"
+        val defaultUrl = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"
         ExtensionManager.removeRepo(defaultUrl)
 
         assertTrue(ExtensionManager.listRepos().isEmpty())

@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.source
 
+import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
@@ -22,6 +25,35 @@ interface Source {
 
     val lang: String
         get() = ""
+
+    val supportsLatest: Boolean
+        get() = false
+
+    fun getFilterList(): FilterList = FilterList()
+
+    @Suppress("DEPRECATION")
+    suspend fun getPopularManga(page: Int): MangasPage =
+        (this as CatalogueSource).fetchPopularManga(page).awaitSingle()
+
+    @Suppress("DEPRECATION")
+    suspend fun getLatestUpdates(page: Int): MangasPage =
+        (this as CatalogueSource).fetchLatestUpdates(page).awaitSingle()
+
+    @Suppress("DEPRECATION")
+    suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage =
+        (this as CatalogueSource).fetchSearchManga(page, query, filters).awaitSingle()
+
+    /** API 1.6 entry point. Older extensions retain their existing fetch implementations. */
+    suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        val details = if (fetchDetails) getMangaDetails(manga) else manga
+        val updated = if (fetchChapters) getChapterList(manga) else chapters
+        return SMangaUpdate(details, updated)
+    }
 
     /**
      * Get the updated details for a manga.

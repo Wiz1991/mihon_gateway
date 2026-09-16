@@ -230,7 +230,7 @@ class StatelessStateTest : BaseTest() {
     fun testExtensionReposDefault() {
         assertEquals(1, StatelessState.extensionRepos.size)
         assertEquals(
-            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
+            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb",
             StatelessState.extensionRepos[0]
         )
     }
@@ -258,7 +258,7 @@ class StatelessStateTest : BaseTest() {
     @Test
     @DisplayName("Extension repos can remove keiyoushi default")
     fun testExtensionReposRemoveDefault() {
-        val defaultUrl = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"
+        val defaultUrl = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"
         assertTrue(StatelessState.extensionRepos.remove(defaultUrl))
         assertTrue(StatelessState.extensionRepos.isEmpty())
     }
@@ -273,7 +273,7 @@ class StatelessStateTest : BaseTest() {
 
         assertEquals(1, StatelessState.extensionRepos.size)
         assertEquals(
-            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
+            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb",
             StatelessState.extensionRepos[0]
         )
     }
