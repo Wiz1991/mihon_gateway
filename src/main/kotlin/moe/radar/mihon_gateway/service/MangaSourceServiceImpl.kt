@@ -551,6 +551,7 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                     source.getMangaUpdate(sManga, emptyList(), fetchDetails = true, fetchChapters = false).manga
                 if (runCatching { details.url }.getOrNull().isNullOrBlank()) details.url = request.mangaUrl
                 if (runCatching { details.title }.getOrNull().isNullOrBlank()) details.title = request.mangaTitle
+                if (details.memo.isEmpty()) details.memo = sManga.memo
                 details.toProto(request.sourceId)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -730,7 +731,7 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
                 }
                 span.setAttribute("results.count", chapters.size.toLong())
                 ChapterListResponse.newBuilder()
-                    .addAllChapters(chapters.map { it.toProto() })
+                    .addAllChapters(chapters.map { it.toProto(source) })
                     .build()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -874,7 +875,26 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
             .apply { thumbnailUrl?.let { setThumbnailUrl(it) } }
             .setInitialized(this.initialized)
             .setMemo(this.memo.toString())
+            .setWebUrl(webUrlOf(source) { it.getMangaUrl(this) })
             .build()
+    }
+
+    /**
+     * The page a browser would open, built by the extension from the url and memo it handed out.
+     * Empty for a source that is not a website or cannot say, so one odd manga never fails a call.
+     */
+    private fun webUrlOf(source: eu.kanade.tachiyomi.source.CatalogueSource, build: (HttpSource) -> String): String {
+        if (source !is HttpSource) return ""
+
+        return try {
+            build(source)
+        } catch (e: Exception) {
+            logger.debug { "no web url from ${source.name}: ${e.message}" }
+            ""
+        } catch (e: LinkageError) {
+            logger.debug { "no web url from ${source.name}: ${e.message}" }
+            ""
+        }
     }
 
     /**
@@ -924,13 +944,14 @@ class MangaSourceServiceImpl : MangaSourceServiceGrpcKt.MangaSourceServiceCorout
     /**
      * Convert SChapter to protobuf Chapter message.
      */
-    private fun SChapter.toProto(): Chapter {
+    private fun SChapter.toProto(source: eu.kanade.tachiyomi.source.CatalogueSource): Chapter {
         return Chapter.newBuilder()
             .setUrl(this.url)
             .setName(this.name)
             .setDateUpload(this.date_upload)
             .setChapterNumber(this.chapter_number)
             .setMemo(this.memo.toString())
+            .setWebUrl(webUrlOf(source) { it.getChapterUrl(this) })
             .apply { this@toProto.scanlator?.let { setScanlator(it) } }
             .build()
     }

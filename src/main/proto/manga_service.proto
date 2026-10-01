@@ -215,6 +215,7 @@ message Manga {
   string thumbnail_url = 9;
   bool initialized = 10;
   string memo = 11; // Opaque JSON object; return it with subsequent requests.
+  string web_url = 12; // The manga's page on the site, as the extension builds it. Empty when it cannot say.
 }
 
 message GetMangaDetailsRequest {
@@ -263,6 +264,7 @@ message Chapter {
   float chapter_number = 4;
   string scanlator = 5;
   string memo = 6; // Opaque JSON object for GetPageList.
+  string web_url = 7; // The chapter's page on the site, as the extension builds it. Empty when it cannot say.
 }
 
 message GetChapterListRequest {

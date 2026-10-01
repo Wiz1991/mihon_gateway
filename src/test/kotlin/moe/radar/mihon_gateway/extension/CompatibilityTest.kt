@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.source.model.*
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import moe.radar.mihon_gateway.proto.*
 import moe.radar.mihon_gateway.service.MangaSourceServiceImpl
 import moe.radar.mihon_gateway.state.StatelessState
@@ -133,6 +134,48 @@ class CompatibilityTest : BaseTest() {
             assertEquals(io.grpc.Status.Code.INVALID_ARGUMENT, error.status.code)
         }
         assertTrue(source.flags.isEmpty())
+    }
+
+    /** Builds its pages from the memo, the way current keiyoushi sources keep the manga path out of the url. */
+    private class Linked : HttpSource() {
+        override val name = "Linked"
+        override val lang = "en"
+        override val baseUrl = "https://example.com"
+        override val supportsLatest = false
+        override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+            val details = SManga.create().apply { title = "Fresh copy" }
+            val listed = listOf(SChapter.create().apply { url = "chapter-1"; name = "Chapter 1"; memo = manga.memo })
+            return SMangaUpdate(details, if (fetchChapters) listed else chapters)
+        }
+        override fun getMangaUrl(manga: SManga): String {
+            val path = manga.memo["path"]?.jsonPrimitive?.content ?: error("Refresh the manga.")
+            return baseUrl + path
+        }
+        override fun getChapterUrl(chapter: SChapter): String {
+            val path = chapter.memo["path"]?.jsonPrimitive?.content ?: error("Refresh the chapter list.")
+            return baseUrl + path + chapter.url
+        }
+    }
+
+    @Test fun `replies carry the page the extension builds from its memo`() = runBlocking {
+        val source = Linked(); StatelessState.loadedSources[source.id] = source
+        val service = MangaSourceServiceImpl()
+        val memo = """{"path":"/manga/blue-box/"}"""
+        val details = service.getMangaDetails(GetMangaDetailsRequest.newBuilder()
+            .setSourceId(source.id).setMangaUrl("1935").setMemo(memo).build())
+        assertEquals(memo, details.memo, "details without a memo of their own keep the one asked with")
+        assertEquals("https://example.com/manga/blue-box/", details.webUrl)
+        val chapters = service.getChapterList(GetChapterListRequest.newBuilder()
+            .setSourceId(source.id).setMangaUrl("1935").setMemo(memo).build())
+        assertEquals("https://example.com/manga/blue-box/chapter-1", chapters.chaptersList.single().webUrl)
+    }
+
+    @Test fun `a page the extension cannot build leaves the address empty and the call whole`() = runBlocking {
+        val source = Linked(); StatelessState.loadedSources[source.id] = source
+        val chapters = MangaSourceServiceImpl().getChapterList(GetChapterListRequest.newBuilder()
+            .setSourceId(source.id).setMangaUrl("1935").build())
+        assertEquals("", chapters.chaptersList.single().webUrl)
+        assertEquals("chapter-1", chapters.chaptersList.single().url)
     }
 
     private class Exhausted : HttpSource() {
