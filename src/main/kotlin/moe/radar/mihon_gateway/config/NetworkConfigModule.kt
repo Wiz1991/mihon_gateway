@@ -16,6 +16,6 @@ class NetworkConfigModule(
     val rateLimitMultiplier: Int by getConfig()
 
     companion object {
-        fun register(config: Config) = NetworkConfigModule { config.getConfig("server.network") }
+        fun readFrom(config: Config) = NetworkConfigModule { config.getConfig("server.network") }
     }
 }
