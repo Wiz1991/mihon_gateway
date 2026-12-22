@@ -5,7 +5,6 @@ import moe.radar.mihon_gateway.test.nextRequest
 import moe.radar.mihon_gateway.test.onMainThread
 import okhttp3.Cookie
 import org.junit.jupiter.api.Test
-import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.test.assertEquals
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -89,6 +88,6 @@ class PlaywrightWebViewFallbackTest : BrowserTest() {
     fun `the extension hears when the page cannot be loaded`() {
         site.shutdown()
 
-        assertEquals("failed $page", webView.load(page).poll(20, SECONDS))
+        webView.failToLoad(page)
     }
 }

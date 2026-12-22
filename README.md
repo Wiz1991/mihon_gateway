@@ -59,6 +59,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 | `SITE_BLOCKED` | The site refused us, or its protection stopped us. The gateway does not try to get around that. |
 | `SITE_NOT_FOUND` | The manga's own page is gone (404 or 410). |
 | `SITE_DOWN` | The site did not answer, or not in time, or answered with a server error. |
+| `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
 | `UNREADABLE` | The extension could not make sense of what the site sent, or could not run here, or stopped with words of its own. Also an image above 32 MB. |
 | `REFUSED` | We cannot do this: extension not installed or not safe to install, source unknown, preference or cookie not accepted. The message says why, and nothing was changed. |
 | `BUSY` | This manga is already being read, or the source already answers 20 calls. |
@@ -87,21 +88,49 @@ Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which me
 | `moe/radar/mihon_gateway` | `Main` starts everything, `Gateway` puts the parts together, `AndroidEnvironment` starts what extensions expect of Android |
 | `moe/radar/mihon_gateway/service` | The calls by subject, the translation to proto (`ToProto`) and of failures (`Errors`) |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
-| `moe/radar/mihon_gateway/network` | How many requests may run at once, and how long a site asked us to wait |
+| `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, and which proxy a site goes through |
 | `moe/radar/mihon_gateway/telemetry` | Traces and log fields, from the caller to the site. It also carries the requested wait to OkHttp's threads. |
 | `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat's `HeadlessWebViewProvider` finds `PlaywrightWebViewFallback` and its methods by name. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
-| `moe/radar/mihon_gateway/config` | The proxy settings of `server.conf` |
+| `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
 | `eu/kanade`, `suwayomi` | Code from Mihon and Suwayomi that extensions build on |
 
 ## Configuration
 
 The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or in `DATA_DIR`. Mount a volume there, as `docker-compose.yml` does. Without one, installed extensions, preferences and cookies are lost with the container.
 
-`server.conf` in that folder can set a proxy. [`server-reference.conf`](src/main/resources/server-reference.conf) has the defaults. `proxyType` is `HTTP` or `SOCKS`. `rateLimitMultiplier` multiplies how often a source may ask its site while the proxy is on.
+`server.conf` in that folder changes the settings. [`server-reference.conf`](src/main/resources/server-reference.conf) has the defaults.
 
 The standard `OTEL_*` variables set up tracing.
 
 The Playwright version in the `Dockerfile` has to be the one in `build.gradle.kts`.
+
+### Proxies
+
+```hocon
+server.network {
+  proxies = ["http://user:password@proxy.example:8080", "socks5://10.0.0.7:1080"]
+  rotateEveryMinutes = 720
+}
+```
+
+| Setting | Meaning |
+|---|---|
+| `proxies` | The proxies that sites are spread over. In a password, special characters are written like `%40` for `@`. A wrong address stops the start. |
+| `PROXIES` | An environment variable with the same addresses, separated by commas. It counts instead of `proxies`, unless it is empty. |
+| `rotateEveryMinutes` | After this time a site moves on to the next proxy in the list. A connection that is still open then carries one last request. 0, the default, means never. |
+
+- A site keeps its proxy, so that its cookies and sessions stay together. The hosts of one domain are one site. A new site gets the proxy with the fewest sites. After a restart all sites are new.
+- A proxy that cannot be reached rests for 1 minute, then 5, then 15. Until it is back, its sites use the next one in the list.
+- What a site answers never changes its proxy, and neither does a site that hangs up.
+- When all proxies rest, calls fail with `PROXY_DOWN` instead of going out directly.
+- A SOCKS5 proxy that refuses our password looks like `SITE_DOWN`, because Java does not tell the two apart.
+- The headless browser uses the site's proxy too, for everything a page loads. WebRTC cannot go around it. The browser cannot use a SOCKS5 proxy with a password: the page fails, and the extension and the log hear why.
+- A source keeps its own pace, no matter how many proxies there are.
+- A client that an extension builds from nothing goes out directly. The gateway cannot see it.
+
+Logs and errors call a proxy `host:port`. Only the proxy itself gets its password, and never a site that asks for one.
+
+The gateway does not start while `server.conf` or the environment still has a setting from before there were several proxies: `proxyEnabled`, `proxyType`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword` or `rateLimitMultiplier`. It says what replaces it.
 
 ## Tests
 

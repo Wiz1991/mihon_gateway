@@ -1,0 +1,69 @@
+package moe.radar.mihon_gateway.network
+
+import io.github.oshai.kotlinlogging.KotlinLogging
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.Socket
+import java.net.SocketAddress
+import java.net.URI
+import kotlin.time.Clock
+
+private const val LONGEST_WAIT_FOR_A_PROXY_MS = 5_000
+
+class ProxyDown(override val message: String) : RuntimeException(message)
+
+fun OkHttpClient.Builder.sendThrough(proxies: ProxyForEachSite): OkHttpClient.Builder {
+    val passwords = HttpProxyPasswords(proxies.rotation.proxies)
+    letJavaAnswerSocksProxies(proxies.rotation.proxies)
+    return proxySelector(proxies)
+        .proxyAuthenticator(passwords)
+        .addNetworkInterceptor(passwords)
+        .addNetworkInterceptor(LeaveFormerProxyInterceptor(proxies))
+}
+
+class ProxyForEachSite(val rotation: ProxyRotation, val clock: Clock = Clock.System) : ProxySelector() {
+    private val logger = KotlinLogging.logger {}
+
+    override fun select(uri: URI): List<Proxy> = listOf(firstThatAnswers(uri.toString().toHttpUrl().host).javaProxy)
+
+    override fun connectFailed(uri: URI, address: SocketAddress, failure: IOException) = Unit
+
+    fun firstThatAnswers(host: String): ProxyServer {
+        repeat(rotation.proxies.size) {
+            val proxy = rotation.proxyFor(host, clock.now()) ?: throw noneAnswers()
+            if (answers(proxy)) {
+                rotation.noteThatItAnswered(proxy)
+                return proxy
+            }
+            rotation.rest(proxy, clock.now())
+        }
+        throw noneAnswers()
+    }
+
+    private fun noneAnswers() = ProxyDown("No proxy can be reached")
+
+    private fun answers(proxy: ProxyServer): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress(proxy.host, proxy.port), LONGEST_WAIT_FOR_A_PROXY_MS) }
+        true
+    } catch (failure: IOException) {
+        logger.warn { "Proxy ${proxy.name} cannot be reached: $failure" }
+        false
+    }
+}
+
+private class LeaveFormerProxyInterceptor(private val proxies: ProxyForEachSite) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val proxyInUse = chain.connection()!!.route().proxy
+        val proxyOfTheSite = proxies.rotation.proxyFor(request.url.host, proxies.clock.now())
+        if (proxyOfTheSite == null || proxyOfTheSite.javaProxy == proxyInUse) return chain.proceed(request)
+        val lastOnThisConnection = request.newBuilder().header("Connection", "close").build()
+        return chain.proceed(lastOnThisConnection)
+    }
+}

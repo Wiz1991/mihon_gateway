@@ -2,20 +2,28 @@ package moe.radar.mihon_gateway.config
 
 import com.typesafe.config.Config
 import io.github.config4k.getValue
+import moe.radar.mihon_gateway.network.readProxies
 import xyz.nulldev.ts.config.ConfigModule
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 class NetworkConfigModule(
+    environment: Map<String, String>,
     getConfig: () -> Config,
 ) : ConfigModule(getConfig) {
-    val proxyEnabled: Boolean by getConfig()
-    val proxyType: String by getConfig()
-    val proxyHost: String by getConfig()
-    val proxyPort: Int by getConfig()
-    val proxyUsername: String by getConfig()
-    val proxyPassword: String by getConfig()
-    val rateLimitMultiplier: Int by getConfig()
+    private val rotateEveryMinutes: Int by getConfig()
+
+    val proxies = readProxies(
+        fromEnvironment = environment["PROXIES"],
+        fromConfig = getConfig().getStringList("proxies"),
+    )
+    val rotateEvery: Duration? get() = if (rotateEveryMinutes > 0) rotateEveryMinutes.minutes else null
 
     companion object {
-        fun readFrom(config: Config) = NetworkConfigModule { config.getConfig("server.network") }
+        fun readFrom(config: Config, environment: Map<String, String> = System.getenv()): NetworkConfigModule {
+            val network = config.getConfig("server.network")
+            requireNoOldSettings(network, environment)
+            return NetworkConfigModule(environment) { network }
+        }
     }
 }

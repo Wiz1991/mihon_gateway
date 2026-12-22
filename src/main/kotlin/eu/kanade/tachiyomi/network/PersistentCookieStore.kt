@@ -104,7 +104,7 @@ class PersistentCookieStore(
         lock.withLock {
             cookieMap.entries
                 .filter {
-                    url.host.endsWith(it.key)
+                    url.host == it.key || url.host.endsWith("." + it.key)
                 }.flatMap { it.value }
         }
 

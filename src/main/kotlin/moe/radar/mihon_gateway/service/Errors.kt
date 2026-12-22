@@ -12,6 +12,7 @@ import io.grpc.protobuf.StatusProto
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import moe.radar.mihon_gateway.network.ProxyDown
 import moe.radar.mihon_gateway.network.RequestedWait
 import java.io.IOException
 import com.google.protobuf.Any as ProtoAny
@@ -24,6 +25,7 @@ enum class FailureReason(val code: Status.Code) {
     SITE_BLOCKED(Status.Code.PERMISSION_DENIED),
     SITE_NOT_FOUND(Status.Code.NOT_FOUND),
     SITE_DOWN(Status.Code.UNAVAILABLE),
+    PROXY_DOWN(Status.Code.UNAVAILABLE),
     UNREADABLE(Status.Code.INTERNAL),
     REFUSED(Status.Code.FAILED_PRECONDITION),
     BUSY(Status.Code.ABORTED),
@@ -35,7 +37,7 @@ suspend fun <T> explainFailure(explain: (Throwable) -> StatusException, attempt:
     throw outOfMemory
 } catch (exceptionOrLinkageError: Throwable) {
     stopIfCallerIsGone()
-    val explained = explain(exceptionOrLinkageError)
+    val explained = proxyFailure(exceptionOrLinkageError) ?: explain(exceptionOrLinkageError)
     logger.warn(exceptionOrLinkageError) { explained.message }
     throw explained
 }
@@ -69,6 +71,11 @@ fun siteFailure(
         requestedWait.seconds?.let { put("retry_after_seconds", it.toString()) }
     }
     return failedCall(reason, "${source.name}: ${firstMessage(causes)}", failure, metadata)
+}
+
+private fun proxyFailure(failure: Throwable): StatusException? {
+    val proxyDown = causesOf(failure).firstNotNullOfOrNull { it as? ProxyDown } ?: return null
+    return failedCall(FailureReason.PROXY_DOWN, proxyDown.message, failure)
 }
 
 private fun causesOf(failure: Throwable): List<Throwable> = generateSequence(failure) { it.cause }.toList()

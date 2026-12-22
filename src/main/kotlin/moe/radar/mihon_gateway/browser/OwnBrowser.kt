@@ -1,7 +1,6 @@
 package moe.radar.mihon_gateway.browser
 
-import com.microsoft.playwright.BrowserContext
-import com.microsoft.playwright.BrowserType.LaunchOptions
+import com.microsoft.playwright.Page
 import com.microsoft.playwright.Playwright
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -13,26 +12,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import moe.radar.mihon_gateway.network.ProxyServer
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
-private val HEADLESS = LaunchOptions()
-    .setHeadless(true)
-    .setArgs(listOf("--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage"))
-
-class OwnBrowser(private val longestLife: Duration = 5.minutes) {
+class OwnBrowser(
+    private val longestLife: Duration = 5.minutes,
+    private val chooseProxy: () -> ProxyServer? = { null },
+) {
     @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
     private val onlyThreadThatMayUseIt = newSingleThreadContext("browser")
     private val untilClosed = Job()
 
     val isClosed: Boolean get() = untilClosed.isCancelled
 
-    fun open(use: suspend (BrowserContext) -> Unit, onFailure: suspend (Exception) -> Unit) {
+    fun open(use: suspend (Page) -> Unit, onFailure: suspend (Exception) -> Unit) {
         val life = CoroutineScope(onlyThreadThatMayUseIt + untilClosed).launch {
             try {
+                val proxy = chooseProxy()
                 withTimeoutOrNull(longestLife) {
                     Playwright.create().use { playwright ->
-                        use(playwright.chromium().launch(HEADLESS).newContext())
+                        val page = playwright.chromium().openPage(proxy)
+                        page.givePasswordOnlyTo(proxy) { use(page) }
                         awaitCancellation()
                     }
                 }

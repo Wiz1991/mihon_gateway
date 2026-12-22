@@ -27,6 +27,9 @@ abstract class BrowserTest : AndroidEnvironmentTest() {
     protected val cookieStore = get<NetworkHelper>().cookieStore
     protected val webView = newWebView()
 
+    @Volatile
+    protected var whyItFailed: String? = null
+
     companion object {
         @BeforeAll
         @JvmStatic
@@ -55,6 +58,7 @@ abstract class BrowserTest : AndroidEnvironmentTest() {
             }
 
             override fun onReceivedError(view: WebView, errorCode: Int, description: String, failingUrl: String) {
+                whyItFailed = description
                 news += "failed $failingUrl"
             }
         }
@@ -67,6 +71,9 @@ abstract class BrowserTest : AndroidEnvironmentTest() {
 
     protected fun WebView.loadFully(address: HttpUrl) =
         assertEquals("loaded $address", load(address).poll(20, SECONDS))
+
+    protected fun WebView.failToLoad(address: HttpUrl) =
+        assertEquals("failed $address", load(address).poll(20, SECONDS))
 
     protected fun WebView.answerTo(script: String): String = onMainThread {
         lateinit var answer: String
