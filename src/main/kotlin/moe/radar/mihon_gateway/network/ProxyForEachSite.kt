@@ -1,6 +1,8 @@
 package moe.radar.mihon_gateway.network
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import moe.radar.mihon_gateway.telemetry.ProxyUse
+import moe.radar.mihon_gateway.telemetry.countFailedProxyConnect
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -27,7 +29,7 @@ fun OkHttpClient.Builder.sendThrough(proxies: ProxyForEachSite): OkHttpClient.Bu
         .addNetworkInterceptor(LeaveFormerProxyInterceptor(proxies))
 }
 
-class ProxyForEachSite(val rotation: ProxyRotation, val clock: Clock = Clock.System) : ProxySelector() {
+class ProxyForEachSite(val rotation: ProxyRotation, val clock: Clock = Clock.System) : ProxySelector(), ProxyUse {
     private val logger = KotlinLogging.logger {}
 
     override fun select(uri: URI): List<Proxy> = listOf(firstThatAnswers(uri.toString().toHttpUrl().host).javaProxy)
@@ -42,8 +44,16 @@ class ProxyForEachSite(val rotation: ProxyRotation, val clock: Clock = Clock.Sys
                 return proxy
             }
             rotation.rest(proxy, clock.now())
+            countFailedProxyConnect(proxy.name)
         }
         throw noneAnswers()
+    }
+
+    override fun nameOf(proxy: Proxy): String? = rotation.proxies.find { it.javaProxy == proxy }?.name
+
+    override fun restsNowByName(): Map<String, Boolean> {
+        val resting = rotation.resting(clock.now())
+        return rotation.proxies.associate { it.name to (it in resting) }
     }
 
     private fun noneAnswers() = ProxyDown("No proxy can be reached")

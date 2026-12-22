@@ -76,6 +76,7 @@ dependencies {
     implementation("io.opentelemetry:opentelemetry-exporter-otlp")
     implementation("io.opentelemetry:opentelemetry-sdk-extension-autoconfigure")
     implementation("io.opentelemetry:opentelemetry-extension-kotlin")
+    implementation("io.opentelemetry.instrumentation:opentelemetry-runtime-telemetry-java8:2.11.0-alpha")
 
     implementation(project(":AndroidCompat"))
     implementation(project(":AndroidCompat:Config"))

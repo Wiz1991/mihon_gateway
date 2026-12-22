@@ -1,9 +1,7 @@
 package moe.radar.mihon_gateway.telemetry
 
-import io.github.oshai.kotlinlogging.KotlinLogging
 import io.opentelemetry.api.trace.Span
 import io.opentelemetry.api.trace.SpanKind
-import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.context.Context
 import okhttp3.Call
 import okhttp3.EventListener
@@ -13,21 +11,14 @@ import okhttp3.Response
 import org.slf4j.MDC
 import java.util.Collections
 import java.util.WeakHashMap
-import kotlin.time.TimeSource
 
-class SiteRequestTracing : EventListener.Factory, Interceptor {
-    private val logger = KotlinLogging.logger {}
-
+class SiteRequestTracing(private val proxies: ProxyUse) : EventListener.Factory, Interceptor {
     private val callers = Collections.synchronizedMap(WeakHashMap<Call, CallerOnThisThread>())
 
-    private class CallerOnThisThread {
-        val trace: Context = Context.current()
-        val logFields = currentLogFields()
-    }
-
     override fun create(call: Call): EventListener {
-        callers[call] = CallerOnThisThread()
-        return EventListener.NONE
+        val caller = CallerOnThisThread()
+        callers[call] = caller
+        return SiteRequestMeasuring(caller, proxies)
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -41,32 +32,23 @@ class SiteRequestTracing : EventListener.Factory, Interceptor {
     private fun callerOfAClientWithItsOwnListener() = CallerOnThisThread()
 
     private fun startSpan(request: Request, callersTrace: Context): Span =
-        Telemetry.tracer.spanBuilder("HTTP ${request.method} ${request.url.host}")
+        Telemetry.tracer.spanBuilder("${request.method} ${request.url.host}")
             .setParent(callersTrace)
             .setSpanKind(SpanKind.CLIENT)
-            .setAttribute("http.request.method", request.method)
-            .setAttribute("url.full", request.url.toString())
+            .setAttribute(Label.httpMethod, request.method)
+            .setAttribute("url.full", withoutQueries(request.url.toString()))
             .setAttribute("url.path", request.url.encodedPath)
-            .setAttribute("server.address", request.url.host)
-            .setAttribute("server.port", request.url.port.toLong())
+            .setAttribute(Label.host, request.url.host)
+            .setAttribute(Label.port, request.url.port.toLong())
             .startSpan()
 
     private fun send(chain: Interceptor.Chain, span: Span): Response {
-        val request = chain.request()
-        val start = TimeSource.Monotonic.markNow()
-        fun log(outcome: String) = logger.info {
-            "http_request method=${request.method} url=${request.url} $outcome " +
-                "duration_ms=${start.elapsedNow().inWholeMilliseconds}"
-        }
-
         try {
-            val response = chain.proceed(request)
-            log("status=${response.code}")
-            span.setAttribute("http.response.status_code", response.code.toLong())
-            if (response.code >= 400) span.setStatus(StatusCode.ERROR, "HTTP ${response.code}")
+            val response = chain.proceed(chain.request())
+            span.setAttribute(Label.httpStatus, response.code.toLong())
+            if (isErrorStatus(response.code)) span.markAsFailed(errorType = response.code.toString())
             return response
         } catch (failure: Throwable) {
-            log("error=${failure.javaClass.simpleName}:${failure.message}")
             span.recordFailure(failure)
             throw failure
         } finally {
@@ -75,7 +57,12 @@ class SiteRequestTracing : EventListener.Factory, Interceptor {
     }
 }
 
-private fun <T> withLogFields(fields: Map<String, String>, block: () -> T): T {
+class CallerOnThisThread {
+    val trace: Context = Context.current()
+    val logFields: Map<String, String> = currentLogFields()
+}
+
+fun <T> withLogFields(fields: Map<String, String>, block: () -> T): T {
     val before = currentLogFields()
     MDC.setContextMap(fields)
     try {

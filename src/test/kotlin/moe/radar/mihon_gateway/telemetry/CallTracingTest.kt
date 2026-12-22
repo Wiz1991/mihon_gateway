@@ -6,16 +6,8 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import io.grpc.Metadata
 import io.grpc.StatusException
-import io.opentelemetry.api.OpenTelemetry
 import io.opentelemetry.api.common.AttributeKey.stringKey
 import io.opentelemetry.api.trace.StatusCode.ERROR
-import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator
-import io.opentelemetry.context.propagation.ContextPropagators
-import io.opentelemetry.sdk.OpenTelemetrySdk
-import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
-import io.opentelemetry.sdk.trace.SdkTracerProvider
-import io.opentelemetry.sdk.trace.data.SpanData
-import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,6 +16,7 @@ import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.proto.readMangaRequest
 import moe.radar.mihon_gateway.test.AndroidEnvironmentTest
 import moe.radar.mihon_gateway.test.FakeSource
+import moe.radar.mihon_gateway.test.RecordedTelemetry
 import moe.radar.mihon_gateway.test.RunningServer
 import moe.radar.mihon_gateway.test.askAndCountDownOnceQueued
 import moe.radar.mihon_gateway.test.eventsLoggedDuring
@@ -34,8 +27,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
 import org.koin.test.get
 import org.slf4j.MDC
 import java.util.concurrent.ConcurrentHashMap
@@ -47,26 +40,13 @@ import kotlin.test.assertFailsWith
 private const val CALLERS_SPAN_ID = "00f067aa0ba902b7"
 
 class CallTracingTest : AndroidEnvironmentTest() {
-    private val exporter = InMemorySpanExporter.create()
+    @JvmField
+    @RegisterExtension
+    val telemetry = RecordedTelemetry()
     private val site = MockWebServer()
 
-    @BeforeEach
-    fun recordSpans() = Telemetry.start(
-        OpenTelemetrySdk.builder()
-            .setTracerProvider(
-                SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter)).build(),
-            )
-            .setPropagators(ContextPropagators.create(W3CTraceContextPropagator.getInstance()))
-            .build(),
-    )
-
     @AfterEach
-    fun stop() {
-        site.shutdown()
-        Telemetry.start(OpenTelemetry.noop())
-    }
-
-    private fun span(name: String): SpanData = exporter.finishedSpanItems.single { it.name.startsWith(name) }
+    fun stopSite() = site.shutdown()
 
     private suspend fun RunningServer.read(source: FakeSource, page: String, callersTraceId: String) = calls.readManga(
         readMangaRequest { sourceId = source.id; mangaUrl = page },
@@ -90,9 +70,9 @@ class CallTracingTest : AndroidEnvironmentTest() {
 
         RunningServer(gatewayWith(source)).use { it.read(source, "/berserk", callersTraceId) }
 
-        val call = span("moe.radar.mihon_gateway.MangaSourceService/ReadManga")
-        val question = span("source.read")
-        val request = span("HTTP GET")
+        val call = telemetry.span("moe.radar.mihon_gateway.MangaSourceService/ReadManga")
+        val question = telemetry.span("source.read")
+        val request = telemetry.span("GET")
         assertEquals(List(3) { callersTraceId }, listOf(call, question, request).map { it.traceId })
         assertEquals(CALLERS_SPAN_ID, call.parentSpanId)
         assertEquals(call.spanId, question.parentSpanId)
@@ -122,7 +102,7 @@ class CallTracingTest : AndroidEnvironmentTest() {
             traceIds.map { (page, traceId) -> async { server.read(source, page, traceId) } }.awaitAll()
         }
 
-        val requests = exporter.finishedSpanItems.filter { it.name.startsWith("HTTP GET") }
+        val requests = telemetry.spans.filter { it.name.startsWith("GET") }
         assertEquals(traceIds, requests.associate { it.attributes.get(stringKey("url.path"))!! to it.traceId })
         assertEquals(traceIds, logFields.mapValues { (_, fields) -> fields.getValue("traceId") })
         assertEquals(setOf(source.name), logFields.values.map { it.getValue("sourceName") }.toSet())
@@ -140,7 +120,7 @@ class CallTracingTest : AndroidEnvironmentTest() {
 
         RunningServer(gatewayWith(source)).use { it.read(source, "/berserk", callersTraceId) }
 
-        assertEquals(callersTraceId, span("HTTP GET").traceId)
+        assertEquals(callersTraceId, telemetry.span("GET").traceId)
     }
 
     @Test
@@ -155,8 +135,13 @@ class CallTracingTest : AndroidEnvironmentTest() {
             assertFailsWith<StatusException> { server.read(source, "/berserk", "%032x".format(1)) }
         }
 
-        val spans = listOf("HTTP GET", "source.read", "moe.radar.mihon_gateway.MangaSourceService/ReadManga")
-        assertEquals(List(3) { ERROR }, spans.map { span(it).status.statusCode })
+        val names = listOf("GET", "source.read", "moe.radar.mihon_gateway.MangaSourceService/ReadManga")
+        val spans = names.map(telemetry::span)
+        assertEquals(List(3) { ERROR }, spans.map { it.status.statusCode })
+        assertEquals(
+            listOf("404", "SITE_NOT_FOUND", "NOT_FOUND"),
+            spans.map { it.attributes.get(stringKey("error.type")) },
+        )
     }
 
     @Test

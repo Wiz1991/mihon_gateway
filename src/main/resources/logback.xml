@@ -12,6 +12,10 @@
                 <levelValue>[ignore]</levelValue>
             </fieldNames>
 
+            <jsonGeneratorDecorator class="net.logstash.logback.mask.MaskingJsonGeneratorDecorator">
+                <valueMasker class="moe.radar.mihon_gateway.telemetry.QueriesStayOutOfTheLog"/>
+            </jsonGeneratorDecorator>
+
             <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
                 <maxDepthPerThrowable>20</maxDepthPerThrowable>
                 <shortenedClassNameLength>30</shortenedClassNameLength>
@@ -25,6 +29,8 @@
     <logger name="io.netty" level="WARN"/>
     <logger name="com.linecorp.armeria" level="INFO"/>
     <logger name="org.eclipse.jetty" level="WARN"/>
+
+    <logger name="moe.radar" level="${LOG_LEVEL:-INFO}"/>
 
     <root level="INFO">
         <appender-ref ref="STDOUT"/>

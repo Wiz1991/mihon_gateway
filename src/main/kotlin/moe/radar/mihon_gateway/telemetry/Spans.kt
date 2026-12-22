@@ -1,5 +1,6 @@
 package moe.radar.mihon_gateway.telemetry
 
+import io.opentelemetry.api.common.AttributeKey.stringKey
 import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.trace.Span
 import io.opentelemetry.api.trace.StatusCode
@@ -36,6 +37,16 @@ fun traceFields(span: Span): Map<String, String> =
 fun currentLogFields(): Map<String, String> = MDC.getCopyOfContextMap().orEmpty()
 
 fun Span.recordFailure(failure: Throwable) {
-    recordException(failure)
-    setStatus(StatusCode.ERROR, failure.message ?: failure.javaClass.simpleName)
+    val message = withoutQueries(failure.message ?: failure.javaClass.simpleName)
+    val withoutTokens = Attributes.of(
+        stringKey("exception.message"), message,
+        stringKey("exception.stacktrace"), withoutQueries(failure.stackTraceToString()),
+    )
+    recordException(failure, withoutTokens)
+    markAsFailed(errorType = reasonGivenToTheCaller(failure) ?: failure.javaClass.name, message)
+}
+
+fun Span.markAsFailed(errorType: String, message: String = "") {
+    setAttribute(Label.errorType, errorType)
+    setStatus(StatusCode.ERROR, message)
 }
