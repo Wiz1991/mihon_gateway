@@ -3,6 +3,7 @@
 package eu.kanade.tachiyomi.source.model
 
 import java.io.Serializable
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 
 interface SChapter : Serializable {
@@ -16,15 +17,26 @@ interface SChapter : Serializable {
 
     var chapter_number: Float
 
+    var number: String?
+
+    var volume: String?
+
     var scanlator: String?
 
-    fun copyFrom(other: SChapter) {
-        name = other.name
-        url = other.url
-        date_upload = other.date_upload
-        chapter_number = other.chapter_number
-        scanlator = other.scanlator
-        memo = other.memo
+    var scanlators: List<String>
+
+    var language: String?
+
+    var contentAccess: ContentAccess
+
+    sealed interface ContentAccess {
+        data object Open : ContentAccess
+
+        data object Unlocked : ContentAccess
+
+        data object Locked : ContentAccess
+
+        data class Scheduled(val unlockAt: Instant) : ContentAccess
     }
 
     companion object {

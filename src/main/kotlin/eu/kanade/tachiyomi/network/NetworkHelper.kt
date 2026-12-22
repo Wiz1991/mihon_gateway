@@ -20,7 +20,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import moe.radar.mihon_gateway.config.NetworkConfigModule
-import moe.radar.mihon_gateway.telemetry.TracingInterceptor
+import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
+import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
+import moe.radar.mihon_gateway.telemetry.SiteRequestTracing
 import okhttp3.Cache
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
@@ -78,6 +80,7 @@ class NetworkHelper(
                 OkHttpClient
                     .Builder()
                     .cookieJar(PersistentCookieJar(cookieStore))
+                    .dispatcher(dispatcherWithLimitPerHostOnly())
                     .connectTimeout(30, TimeUnit.SECONDS)
                     .readTimeout(30, TimeUnit.SECONDS)
                     .callTimeout(2, TimeUnit.MINUTES)
@@ -89,8 +92,9 @@ class NetworkHelper(
                     ).addInterceptor(UncaughtExceptionInterceptor())
                     .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
 
-            // Single-line HTTP logging + OTLP spans (replaces multi-line HttpLoggingInterceptor)
-            builder.addInterceptor(TracingInterceptor())
+            val tracing = SiteRequestTracing()
+            builder.eventListenerFactory(tracing).addInterceptor(tracing)
+            builder.addNetworkInterceptor(RequestedWaitInterceptor())
 
             builder.addInterceptor(
                 CloudflareInterceptor(setUserAgent = { userAgent.value = it }),

@@ -22,10 +22,8 @@ class CloudflareInterceptor(
             return originalResponse
         }
 
-        // In stateless gRPC service, Cloudflare bypass is not supported
-        // Client should handle this or use a separate bypass service
         originalResponse.close()
-        throw IOException("Cloudflare protection detected - bypass not supported in stateless mode")
+        throw SiteBlockedException("The site's protection stopped us", originalResponse.code)
     }
 
     companion object {
@@ -33,3 +31,5 @@ class CloudflareInterceptor(
         private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
     }
 }
+
+class SiteBlockedException(message: String, val httpStatus: Int) : IOException(message)
