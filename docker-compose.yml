@@ -9,9 +9,3 @@ services:
     volumes:
       - ./data:/home/mihon/.local/share/mihon_gateway
     restart: unless-stopped
-    healthcheck:
-      test: [ "CMD-SHELL", "timeout 5 bash -c '</dev/tcp/localhost/50051' || exit 1" ]
-      interval: 30s
-      timeout: 10s
-      start_period: 60s
-      retries: 3

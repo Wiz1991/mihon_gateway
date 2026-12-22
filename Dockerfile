@@ -26,7 +26,7 @@ RUN groupadd -r mihon && \
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends nodejs npm && \
+    apt-get install -y --no-install-recommends curl procps tini nodejs npm && \
     mkdir -p /opt/playwright-browsers && \
     npx playwright@1.51.0 install --with-deps chromium && \
     chown -R mihon:mihon /opt/playwright-browsers && \
@@ -39,6 +39,7 @@ WORKDIR /app
 
 COPY --from=builder --chown=mihon:mihon /build/build/install/mihon_gateway/lib ./lib
 COPY --from=builder --chown=mihon:mihon /build/build/install/mihon_gateway/bin ./bin
+COPY healthcheck.sh ./
 
 RUN mkdir -p /home/mihon/.local/share/mihon_gateway && \
     chown -R mihon:mihon /home/mihon
@@ -53,4 +54,7 @@ ENV DATA_DIR=/home/mihon/.local/share/mihon_gateway \
 
 VOLUME ["/home/mihon/.local/share/mihon_gateway"]
 
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s CMD ["sh", "healthcheck.sh"]
+
+ENTRYPOINT ["tini", "-s", "--"]
 CMD ["./bin/mihon_gateway"]
