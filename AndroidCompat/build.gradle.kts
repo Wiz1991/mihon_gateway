@@ -7,7 +7,7 @@ repositories {
     mavenCentral()
     google()
     maven { url = uri("https://jitpack.io") }
-    maven { url = uri("https://github.com/Suwayomi/Suwayomi-Server/raw/3983289d9481a8ba99c0b16350b27f41364906a2/") }
+    maven { url = uri("https://github.com/Suwayomi/Suwayomi-Server/raw/adb5578fe47f7098b861386635b53e5dec32ea46/") }
 }
 
 dependencies {
