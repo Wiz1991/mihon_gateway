@@ -4,7 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.microsoft.playwright.BrowserContext
 import com.microsoft.playwright.Page
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -31,10 +30,11 @@ class PlaywrightWebViewFallback(
     private val url: String,
 ) : KoinComponent {
     private val logger = KotlinLogging.logger {}
-    private val cookieStore = get<NetworkHelper>().cookieStore
+    private val address by lazy { url.toHttpUrl() }
+    private val network = get<NetworkHelper>()
     private val jsInterfacesNow = jsInterfaces.toMap()
     private val webViewThread = Handler(Looper.myLooper())
-    private val browser = OwnBrowser()
+    private val browser = OwnBrowser(chooseProxy = { network.proxies?.firstThatAnswers(address.host) })
 
     @Volatile
     private var loadedPage: Page? = null
@@ -51,15 +51,13 @@ class PlaywrightWebViewFallback(
 
     fun destroy() = browser.close()
 
-    private suspend fun load(context: BrowserContext) {
-        val address = url.toHttpUrl()
-        context.addCookies(cookieStore.get(address).map(::toBrowser))
-        val page = context.newPage()
+    private suspend fun load(page: Page) {
+        page.context().addCookies(network.cookieStore.get(address).map(::toBrowser))
         for ((name, target) in jsInterfacesNow) page.letScriptsCall(target, name)
 
         page.navigate(url)
         page.waitForLoadState()
-        cookieStore.addAll(address, context.cookies().map(::fromBrowser))
+        network.cookieStore.addAll(address, page.context().cookies().map(::fromBrowser))
         loadedPage = page
 
         tellClient { onPageFinished(webView, url) }

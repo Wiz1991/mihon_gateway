@@ -11,7 +11,6 @@ import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,25 +19,24 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import moe.radar.mihon_gateway.config.NetworkConfigModule
+import moe.radar.mihon_gateway.network.ProxyForEachSite
+import moe.radar.mihon_gateway.network.ProxyRotation
 import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
 import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
+import moe.radar.mihon_gateway.network.sendThrough
 import moe.radar.mihon_gateway.telemetry.SiteRequestTracing
 import okhttp3.Cache
-import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import xyz.nulldev.ts.config.GlobalConfigManager
 import java.net.CookieHandler
 import java.net.CookieManager
 import java.net.CookiePolicy
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 class NetworkHelper(
     context: Context,
 ) {
-    private val logger = KotlinLogging.logger {}
     //    private val preferences: PreferencesHelper by injectLazy()
 
 //    private val cacheDir = File(context.cacheDir, "network_cache")
@@ -54,6 +52,8 @@ class NetworkHelper(
         )
     }
     // Tachidesk <--
+
+    val proxies: ProxyForEachSite? = proxiesFrom(GlobalConfigManager.module<NetworkConfigModule>())
 
     private val userAgent =
         MutableStateFlow(
@@ -100,29 +100,7 @@ class NetworkHelper(
                 CloudflareInterceptor(setUserAgent = { userAgent.value = it }),
             )
 
-            // Apply proxy configuration if enabled
-            try {
-                val networkConfig = GlobalConfigManager.module<NetworkConfigModule>()
-                if (networkConfig.proxyEnabled && networkConfig.proxyHost.isNotBlank()) {
-                    val proxyType = when (networkConfig.proxyType.uppercase()) {
-                        "SOCKS" -> Proxy.Type.SOCKS
-                        else -> Proxy.Type.HTTP
-                    }
-                    builder.proxy(Proxy(proxyType, InetSocketAddress(networkConfig.proxyHost, networkConfig.proxyPort)))
-
-                    if (networkConfig.proxyUsername.isNotBlank()) {
-                        builder.proxyAuthenticator { _, response ->
-                            response.request.newBuilder()
-                                .header("Proxy-Authorization", Credentials.basic(networkConfig.proxyUsername, networkConfig.proxyPassword))
-                                .build()
-                        }
-                    }
-
-                    logger.info { "Proxy configured: ${networkConfig.proxyType}://${networkConfig.proxyHost}:${networkConfig.proxyPort}" }
-                }
-            } catch (e: Exception) {
-                logger.warn(e) { "Failed to apply proxy configuration" }
-            }
+            proxies?.let { builder.sendThrough(it) }
 
             // when (preferences.dohProvider().get()) {
             //     PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
@@ -147,3 +125,6 @@ class NetworkHelper(
 
     val cloudflareClient by lazy { client }
 }
+
+private fun proxiesFrom(settings: NetworkConfigModule): ProxyForEachSite? =
+    if (settings.proxies.isEmpty()) null else ProxyForEachSite(ProxyRotation(settings.proxies, settings.rotateEvery))

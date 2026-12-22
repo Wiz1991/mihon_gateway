@@ -87,6 +87,24 @@ class CookiesTest : AndroidEnvironmentTest() {
     }
 
     @Test
+    fun `a cookie is for its domain and the names below it, not for one that only ends the same`() = runBlocking<Unit> {
+        set("https://example.com", cookieData { name = "session" })
+
+        assertEquals(listOf("session"), namesOf("https://example.com"))
+        assertEquals(listOf("session"), namesOf("https://www.example.com"))
+        assertEquals(emptyList(), namesOf("https://badexample.com"))
+    }
+
+    @Test
+    fun `clearing a site leaves the cookies of a site whose name only ends the same`() = runBlocking<Unit> {
+        set("https://example.com", cookieData { name = "session" })
+
+        service.clearCookies(clearCookiesRequest { url = "https://badexample.com" })
+
+        assertEquals(listOf("session"), namesOf("https://example.com"))
+    }
+
+    @Test
     fun `clearing without an address clears every site`() = runBlocking<Unit> {
         set("https://example.com", cookieData { name = "session" })
         set("https://other.com", cookieData { name = "other" })
