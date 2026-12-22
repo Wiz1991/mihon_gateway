@@ -6,53 +6,32 @@ option java_multiple_files = true;
 option java_package = "moe.radar.mihon_gateway.proto";
 option java_outer_classname = "MangaServiceProto";
 
-// Main service for manga source operations
 service MangaSourceService {
-  // Extension management
   rpc ListExtensions(ListExtensionsRequest) returns (ListExtensionsResponse);
-  rpc InstallExtension(InstallExtensionRequest) returns (InstallExtensionResponse);
+  rpc InstallExtension(InstallExtensionRequest) returns (Empty);
+  rpc UpdateExtension(UpdateExtensionRequest) returns (Empty);
   rpc UninstallExtension(UninstallExtensionRequest) returns (Empty);
-  rpc UpdateExtension(UpdateExtensionRequest) returns (UpdateExtensionResponse);
 
-  // Source management
   rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
-  rpc GetSource(GetSourceRequest) returns (Source);
-
-  // Manga operations (stateless - URL-based)
-  rpc GetMangaDetails(GetMangaDetailsRequest) returns (Manga);
-  rpc SearchManga(SearchMangaRequest) returns (SearchMangaResponse);
-  rpc GetPopularManga(GetPopularMangaRequest) returns (GetPopularMangaResponse);
-  rpc GetLatestManga(GetLatestMangaRequest) returns (GetLatestMangaResponse);
-
-  // Source preferences
   rpc GetSourcePreferences(GetSourcePreferencesRequest) returns (GetSourcePreferencesResponse);
   rpc SetSourcePreference(SetSourcePreferenceRequest) returns (GetSourcePreferencesResponse);
 
-  // Chapter operations
-  rpc GetChapterList(GetChapterListRequest) returns (ChapterListResponse);
-  rpc GetPageList(GetPageListRequest) returns (PageListResponse);
+  rpc GetPopularManga(GetPopularMangaRequest) returns (GetPopularMangaResponse);
+  rpc GetLatestManga(GetLatestMangaRequest) returns (GetLatestMangaResponse);
+  rpc SearchManga(SearchMangaRequest) returns (SearchMangaResponse);
+  rpc ReadManga(ReadMangaRequest) returns (ReadMangaResponse);
+  rpc GetImage(GetImageRequest) returns (GetImageResponse);
 
-  // Extension repo management
-  rpc AddExtensionRepo(AddExtensionRepoRequest) returns (AddExtensionRepoResponse);
-  rpc RemoveExtensionRepo(RemoveExtensionRepoRequest) returns (Empty);
-  rpc ListExtensionRepos(ListExtensionReposRequest) returns (ListExtensionReposResponse);
-
-  // Cookie management (Layer 1 - Auth)
-  rpc SetCookies(SetCookiesRequest) returns (SetCookiesResponse);
+  rpc SetCookies(SetCookiesRequest) returns (Empty);
   rpc GetCookies(GetCookiesRequest) returns (GetCookiesResponse);
   rpc ClearCookies(ClearCookiesRequest) returns (Empty);
-
-  // LocalStorage management (Layer 1 - Auth)
-  rpc SetLocalStorageItem(SetLocalStorageItemRequest) returns (Empty);
-  rpc GetLocalStorageItems(GetLocalStorageItemsRequest) returns (GetLocalStorageItemsResponse);
-  rpc ClearLocalStorage(ClearLocalStorageRequest) returns (Empty);
 }
 
-// Common messages
 message Empty {}
 
-// Extension messages
 message Extension {
+  reserved 10;
+
   string pkg_name = 1;
   string name = 2;
   string version_name = 3;
@@ -62,7 +41,6 @@ message Extension {
   bool is_installed = 7;
   bool has_update = 8;
   string icon_url = 9;
-  string repo = 10;
 }
 
 message ListExtensionsRequest {}
@@ -75,54 +53,26 @@ message InstallExtensionRequest {
   string pkg_name = 1;
 }
 
-message InstallExtensionResponse {
-  bool success = 1;
-  string message = 2;
+message UpdateExtensionRequest {
+  string pkg_name = 1;
 }
 
 message UninstallExtensionRequest {
   string pkg_name = 1;
 }
 
-message UpdateExtensionRequest {
-  string pkg_name = 1;
-}
-
-message UpdateExtensionResponse {
-  bool success = 1;
-  string message = 2;
-}
-
-// Extension repo messages
-message AddExtensionRepoRequest {
-  string repo_url = 1;
-}
-
-message AddExtensionRepoResponse {
-  repeated string repos = 1;
-}
-
-message RemoveExtensionRepoRequest {
-  string repo_url = 1;
-}
-
-message ListExtensionReposRequest {}
-
-message ListExtensionReposResponse {
-  repeated string repos = 1;
-}
-
-// Source messages
 message Source {
+  reserved 7;
+
   int64 id = 1;
   string name = 2;
   string lang = 3;
   bool supports_latest = 4;
   bool is_configurable = 5;
   bool is_nsfw = 6;
-  string display_name = 7;
   string base_url = 8;
   string icon_url = 9;
+  string extension = 10;
 }
 
 message ListSourcesRequest {}
@@ -131,11 +81,6 @@ message ListSourcesResponse {
   repeated Source sources = 1;
 }
 
-message GetSourceRequest {
-  int64 source_id = 1;
-}
-
-// Source preference messages
 message GetSourcePreferencesRequest {
   int64 source_id = 1;
 }
@@ -159,11 +104,12 @@ message StringList {
 }
 
 message SourcePreference {
+  reserved 5;
+
   string key = 1;
   string title = 2;
   string summary = 3;
   bool visible = 4;
-  string default_value_type = 5;
 
   oneof preference {
     SwitchPreference switch_preference = 10;
@@ -183,9 +129,9 @@ message CheckBoxPreference {
 }
 
 message EditTextPreference {
+  reserved 2, 3;
+
   string current_value = 1;
-  string dialog_title = 2;
-  string dialog_message = 3;
 }
 
 message ListPreference {
@@ -195,45 +141,40 @@ message ListPreference {
 }
 
 message MultiSelectListPreference {
+  reserved 4, 5;
+
   repeated string current_value = 1;
   repeated string entries = 2;
   repeated string entry_values = 3;
-  string dialog_title = 4;
-  string dialog_message = 5;
 }
 
-// Manga messages
 message Manga {
-  string url = 1;              // Primary identifier!
+  reserved 10;
+
+  string url = 1;
   int64 source_id = 2;
   string title = 3;
   string author = 4;
   string artist = 5;
   string description = 6;
   repeated string genre = 7;
-  string status = 8;            // UNKNOWN, ONGOING, COMPLETED, LICENSED, PUBLISHING_FINISHED, CANCELLED, ON_HIATUS
+  string status = 8;
   string thumbnail_url = 9;
-  bool initialized = 10;
-  string memo = 11; // Opaque JSON object; return it with subsequent requests.
-  string web_url = 12; // The manga's page on the site, as the extension builds it. Empty when it cannot say.
+  string memo = 11;
+  string web_url = 12;
+  repeated string alt_titles = 13;
+  map<string, string> tracker_ids = 14;
+  string original_language = 15;
+  string content_rating = 16;
+  string type = 17;
+  string language = 18;
+  repeated ExternalLink external_links = 19;
 }
 
-message GetMangaDetailsRequest {
-  int64 source_id = 1;
-  string manga_url = 2;
-  string memo = 3; // From the listing or previous details.
-  string manga_title = 4;
-}
-
-message SearchMangaRequest {
-  int64 source_id = 1;
-  string query = 2;
-  int32 page = 3;
-}
-
-message SearchMangaResponse {
-  repeated Manga manga = 1;
-  bool has_next_page = 2;
+message ExternalLink {
+  string label = 1;
+  string url = 2;
+  string language = 3;
 }
 
 message GetPopularMangaRequest {
@@ -256,46 +197,56 @@ message GetLatestMangaResponse {
   bool has_next_page = 2;
 }
 
-// Chapter messages
-message Chapter {
-  string url = 1;               // Chapter identifier
-  string name = 2;
-  int64 date_upload = 3;
-  float chapter_number = 4;
-  string scanlator = 5;
-  string memo = 6; // Opaque JSON object for GetPageList.
-  string web_url = 7; // The chapter's page on the site, as the extension builds it. Empty when it cannot say.
+message SearchMangaRequest {
+  int64 source_id = 1;
+  string query = 2;
+  int32 page = 3;
 }
 
-message GetChapterListRequest {
+message SearchMangaResponse {
+  repeated Manga manga = 1;
+  bool has_next_page = 2;
+}
+
+message ReadMangaRequest {
   int64 source_id = 1;
   string manga_url = 2;
-  string manga_title = 3;  // Used for chapter number recognition
+  string manga_title = 3;
   string memo = 4;
+  bool details = 5;
 }
 
-message ChapterListResponse {
-  repeated Chapter chapters = 1;
+message ReadMangaResponse {
+  Manga manga = 1;
+  repeated Chapter chapters = 2;
 }
 
-// Page messages
-message Page {
-  int32 index = 1;
-  string image_url = 2;
+message Chapter {
+  reserved 4, 5;
+
+  string url = 1;
+  string name = 2;
+  int64 date_upload = 3;
+  string memo = 6;
+  string web_url = 7;
+  string number = 8;
+  string volume = 9;
+  repeated string groups = 10;
+  bool locked = 11;
+  int64 opens_at = 12;
+  string language = 13;
 }
 
-message GetPageListRequest {
+message GetImageRequest {
   int64 source_id = 1;
-  string chapter_url = 2;
-  string memo = 3;
-  string chapter_name = 4;
+  string url = 2;
 }
 
-message PageListResponse {
-  repeated Page pages = 1;
+message GetImageResponse {
+  bytes bytes = 1;
+  string content_type = 2;
 }
 
-// Cookie messages (Layer 1 - Auth)
 message CookieData {
   string name = 1;
   string value = 2;
@@ -311,10 +262,6 @@ message SetCookiesRequest {
   repeated CookieData cookies = 2;
 }
 
-message SetCookiesResponse {
-  int32 cookies_set = 1;
-}
-
 message GetCookiesRequest {
   string url = 1;
 }
@@ -324,24 +271,5 @@ message GetCookiesResponse {
 }
 
 message ClearCookiesRequest {
-  string url = 1;  // If empty, clears all cookies
-}
-
-// LocalStorage messages (Layer 1 - Auth)
-message SetLocalStorageItemRequest {
-  string url = 1;
-  string key = 2;
-  string value = 3;
-}
-
-message GetLocalStorageItemsRequest {
-  string url = 1;
-}
-
-message GetLocalStorageItemsResponse {
-  map<string, string> items = 1;
-}
-
-message ClearLocalStorageRequest {
   string url = 1;
 }
