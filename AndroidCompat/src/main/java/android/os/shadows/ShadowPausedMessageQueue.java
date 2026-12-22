@@ -23,6 +23,7 @@ public class ShadowPausedMessageQueue {
   private static NativeObjRegistry<ShadowPausedMessageQueue> nativeQueueRegistry =
       new NativeObjRegistry<ShadowPausedMessageQueue>(ShadowPausedMessageQueue.class);
   private boolean isPolling = false;
+  private boolean wakeIsPending = false;
   private Exception uncaughtException = null;
 
   // shadow constructor instead of nativeInit because nativeInit signature has changed across SDK
@@ -47,7 +48,8 @@ public class ShadowPausedMessageQueue {
     synchronized (this) {
       isPolling = true;
       try {
-        if (timeoutMillis < 0) {
+        if (wakeIsPending) {
+        } else if (timeoutMillis < 0) {
           this.wait();
         } else {
           this.wait(timeoutMillis);
@@ -55,6 +57,7 @@ public class ShadowPausedMessageQueue {
       } catch (InterruptedException e) {
         // ignore
       }
+      wakeIsPending = false;
       isPolling = false;
     }
   }
@@ -62,6 +65,7 @@ public class ShadowPausedMessageQueue {
   public static void nativeWake(long ptr) {
     ShadowPausedMessageQueue obj = nativeQueueRegistry.getNativeObject(ptr);
     synchronized (obj) {
+      obj.wakeIsPending = true;
       obj.notifyAll();
     }
   }
