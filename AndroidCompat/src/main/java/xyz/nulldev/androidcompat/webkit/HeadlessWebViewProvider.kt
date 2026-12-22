@@ -73,6 +73,8 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     // Regex patterns for fast-path localStorage interception
     // Keys use non-greedy match within quotes; values match everything between outer quotes
     companion object {
+        private const val PAGE_WIDTH = 1280
+        private const val PAGE_HEIGHT = 720
         private val GET_ITEM_PATTERN = Regex("""(?:window\.)?localStorage\.getItem\(\s*['"]([^'"]+)['"]\s*\)""")
         private val SET_ITEM_PATTERN = Regex("""(?:window\.)?localStorage\.setItem\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]*)['"]\s*\)""")
         private val REMOVE_ITEM_PATTERN = Regex("""(?:window\.)?localStorage\.removeItem\(\s*['"]([^'"]+)['"]\s*\)""")
@@ -330,8 +332,8 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     override fun getFavicon(): Bitmap? = null
     override fun getTouchIconUrl(): String? = null
     override fun getProgress() = 100
-    override fun getContentHeight() = 0
-    override fun getContentWidth() = 0
+    override fun getContentHeight() = PAGE_HEIGHT
+    override fun getContentWidth() = PAGE_WIDTH
     override fun pauseTimers() {}
     override fun resumeTimers() {}
     override fun onPause() {}

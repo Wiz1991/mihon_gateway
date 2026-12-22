@@ -85,6 +85,16 @@ class PlaywrightWebViewFallbackTest : BrowserTest() {
     }
 
     @Test
+    fun `the extension hears the size that the page really has`() {
+        site.enqueue(html())
+
+        webView.loadFully(page)
+
+        val screen = webView.resources.displayMetrics
+        assertEquals("[${screen.widthPixels},${screen.heightPixels}]", webView.answerTo("[innerWidth, innerHeight]"))
+    }
+
+    @Test
     fun `the extension hears when the page cannot be loaded`() {
         site.shutdown()
 

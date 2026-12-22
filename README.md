@@ -138,6 +138,20 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 | `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
 | `eu/kanade`, `suwayomi` | Code from Mihon and Suwayomi that extensions build on |
 
+### AndroidCompat
+
+It is the one of Suwayomi-Server at commit `c10e0a66`. What it does not implement itself comes from stubs: a jar on Suwayomi's branch `android-jar`, pinned to commit `adb5578f` in `build.gradle.kts` and `AndroidCompat/build.gradle.kts`. The jar leaves out every class that AndroidCompat has, so the two are only right together.
+
+These files are ours, or changed by us:
+
+| File | Why |
+|---|---|
+| `HeadlessWebViewProvider`, `LocalStorageManager`, `AndroidCompatInitializer` | WebViews run in Playwright. Suwayomi brings a second browser, JCEF. Its classes for that are left out, and so is `org/chromium`, which needs them. |
+| `KcefWebSettings` | Suwayomi's now claims to be an Android phone. |
+| `ShadowPausedMessageQueue` | In Suwayomi's, work that is posted while a thread falls asleep can be lost. `PostedWorkTest` guards it. |
+| `ApplicationRootDir` | `DATA_DIR` |
+| `Preference` | A preference without a default value |
+
 ## Configuration
 
 The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or in `DATA_DIR`. Mount a volume there, as `docker-compose.yml` does. Without one, installed extensions, preferences and cookies are lost with the container.
