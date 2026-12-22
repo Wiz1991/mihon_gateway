@@ -43,6 +43,11 @@
       "url": "https://github.com/keiyoushi/extensions/releases/download/41a3655/tachiyomi-en.tritiniascans-v1.6.59.jar",
       "sha256": "9edf8625bacefe73550eb6b14c68e7713c13b9005d718c39a02364b398d70247",
       "capturedAt": "2026-09-16"
+    },
+    "tachiyomi-en.testadults-v1.6.69.apk": {
+      "madeFrom": "tachiyomi-en.asurascans-v1.6.69.apk",
+      "changes": "other name, for adults, no code, signed with a key that was thrown away",
+      "sha256": "dd67d4eecb4e71c7582562c0bc347b736ebf70bc00260f8c2855e2c2170e1584"
     }
   }
 }
