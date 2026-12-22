@@ -16,7 +16,7 @@ repositories {
     maven { url = uri("https://jitpack.io") }
     maven {
         url =
-            uri("https://github.com/Suwayomi/Suwayomi-Server/raw/android-jar/")
+            uri("https://github.com/Suwayomi/Suwayomi-Server/raw/3983289d9481a8ba99c0b16350b27f41364906a2/")
     }
 }
 
