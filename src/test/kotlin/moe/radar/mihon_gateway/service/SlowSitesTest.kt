@@ -27,8 +27,11 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.Test
 import org.koin.test.get
 import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import javax.net.ServerSocketFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -44,7 +47,10 @@ class SlowSitesTest : AndroidEnvironmentTest() {
 
     @Test
     fun `many sites that do not answer do not hold up one that does`() = runBlocking<Unit> {
-        val onlyHealthyAnswers = MockWebServer().apply { dispatcher = AnswersOnly("healthy.test") }
+        val onlyHealthyAnswers = MockWebServer().apply {
+            serverSocketFactory = RoomForManyConnectionsAtOnce
+            dispatcher = AnswersOnly("healthy.test")
+        }
         val everyHostIsThisMachine = Dns { listOf(InetAddress.getByName("localhost")) }
         val client = get<NetworkHelper>().client.newBuilder().dns(everyHostIsThisMachine).build()
         val areWaiting = CountDownLatch(MORE_SITES_THAN_OKHTTP_SERVES_AT_ONCE * MORE_READS_THAN_OKHTTP_SENDS_TO_ONE_HOST)
@@ -120,6 +126,16 @@ class SlowSitesTest : AndroidEnvironmentTest() {
     private suspend fun waitFor(calls: CountDownLatch) = withContext(Dispatchers.IO) {
         assertTrue(calls.await(10, SECONDS), "${calls.count} calls never reached their source")
     }
+}
+
+private object RoomForManyConnectionsAtOnce : ServerSocketFactory() {
+    override fun createServerSocket() = object : ServerSocket() {
+        override fun bind(address: SocketAddress?, backlog: Int) = super.bind(address, 100)
+    }
+
+    override fun createServerSocket(port: Int) = throw UnsupportedOperationException()
+    override fun createServerSocket(port: Int, backlog: Int) = throw UnsupportedOperationException()
+    override fun createServerSocket(port: Int, backlog: Int, address: InetAddress?) = throw UnsupportedOperationException()
 }
 
 private class AnswersOnly(private val host: String) : Dispatcher() {
