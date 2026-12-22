@@ -24,6 +24,7 @@ import moe.radar.mihon_gateway.network.ProxyRotation
 import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
 import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
 import moe.radar.mihon_gateway.network.sendThrough
+import moe.radar.mihon_gateway.telemetry.NoProxies
 import moe.radar.mihon_gateway.telemetry.SiteRequestTracing
 import okhttp3.Cache
 import okhttp3.OkHttpClient
@@ -92,7 +93,7 @@ class NetworkHelper(
                     ).addInterceptor(UncaughtExceptionInterceptor())
                     .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
 
-            val tracing = SiteRequestTracing()
+            val tracing = SiteRequestTracing(proxies ?: NoProxies)
             builder.eventListenerFactory(tracing).addInterceptor(tracing)
             builder.addNetworkInterceptor(RequestedWaitInterceptor())
 

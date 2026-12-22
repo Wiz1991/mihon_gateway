@@ -27,6 +27,7 @@ import moe.radar.mihon_gateway.proto.getLatestMangaResponse
 import moe.radar.mihon_gateway.proto.getPopularMangaResponse
 import moe.radar.mihon_gateway.proto.readMangaResponse
 import moe.radar.mihon_gateway.proto.searchMangaResponse
+import moe.radar.mihon_gateway.telemetry.measureQuestion
 import okhttp3.ResponseBody
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
@@ -127,11 +128,11 @@ class MangaCalls(private val installed: InstalledExtensions) {
         question: String,
         reasonWhenGone: FailureReason = FailureReason.UNREADABLE,
         ask: suspend () -> T,
-    ): T {
+    ): T = measureQuestion(source, question) {
         val freePlaces = freePlacesBySource.computeIfAbsent(source.id) { Semaphore(MOST_CALLS_PER_SOURCE) }
         if (!freePlaces.tryAcquire()) throw busy("${source.name} already answers $MOST_CALLS_PER_SOURCE calls")
         try {
-            return askSource(source, question, reasonWhenGone, ask)
+            askSource(source, question, reasonWhenGone, ask)
         } finally {
             freePlaces.release()
         }

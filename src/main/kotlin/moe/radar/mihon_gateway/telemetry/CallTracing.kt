@@ -9,11 +9,13 @@ import io.grpc.ServerCallHandler
 import io.grpc.ServerInterceptor
 import io.grpc.Status
 import io.grpc.kotlin.CoroutineContextServerInterceptor
+import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.trace.Span
 import io.opentelemetry.api.trace.SpanKind
 import io.opentelemetry.api.trace.StatusCode
 import io.opentelemetry.context.Context
 import io.opentelemetry.context.propagation.TextMapGetter
+import kotlin.time.TimeSource
 import io.grpc.Context as GrpcContext
 
 private val logger = KotlinLogging.logger {}
@@ -32,13 +34,13 @@ class CallTracingInterceptor : ServerInterceptor {
         val span = Telemetry.tracer.spanBuilder(method.fullMethodName)
             .setParent(callersTrace)
             .setSpanKind(SpanKind.SERVER)
-            .setAttribute("rpc.system", "grpc")
-            .setAttribute("rpc.service", method.serviceName.orEmpty())
-            .setAttribute("rpc.method", method.bareMethodName.orEmpty())
+            .setAttribute(Label.callSystem, "grpc")
+            .setAttribute(Label.callMethod, method.fullMethodName)
             .startSpan()
 
-        val context = GrpcContext.current().withValue(TRACE, callersTrace.with(span))
-        return Contexts.interceptCall(context, TracedCall(call, span), headers, next)
+        val trace = callersTrace.with(span)
+        val context = GrpcContext.current().withValue(TRACE, trace)
+        return Contexts.interceptCall(context, TracedCall(call, trace), headers, next)
     }
 }
 
@@ -49,14 +51,27 @@ class TraceInCoroutineInterceptor : CoroutineContextServerInterceptor() {
 
 private class TracedCall<Request, Response>(
     call: ServerCall<Request, Response>,
-    private val span: Span,
+    private val trace: Context,
 ) : SimpleForwardingServerCall<Request, Response>(call) {
+    private val start = TimeSource.Monotonic.markNow()
+    private val span = Span.fromContext(trace)
+
     override fun close(status: Status, trailers: Metadata) {
-        span.setAttribute("rpc.grpc.status_code", status.code.value().toLong())
-        if (!status.isOk) span.setStatus(StatusCode.ERROR, status.description ?: status.code.name)
+        val labels = labelsOf(status)
+        Telemetry.instruments.callDuration.record(start.elapsedNow(), labels, trace)
+        span.setAllAttributes(labels)
+        if (!status.isOk) span.setStatus(StatusCode.ERROR, withoutQueries(status.description.orEmpty()))
         if (status.code == Status.Code.UNKNOWN) logUnplannedFailure(status)
         span.end()
         super.close(status, trailers)
+    }
+
+    private fun labelsOf(status: Status): Attributes = Attributes.builder().run {
+        put(Label.callSystem, "grpc")
+        put(Label.callMethod, methodDescriptor.fullMethodName)
+        put(Label.callStatus, status.code.name)
+        if (!status.isOk) put(Label.errorType, status.code.name)
+        build()
     }
 
     private fun logUnplannedFailure(status: Status) =

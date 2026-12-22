@@ -81,6 +81,50 @@ The index is read again after five minutes, because GitHub lets us keep it that 
 
 Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which members of API 1.7 the app has, and fill in only those. That is why `SManga` and `SChapter` have the exact names and types of [tachiyomix](https://github.com/mihonapp/tachiyomix), and why `ExtensionApiTest` guards them.
 
+## What it tells about itself
+
+It sends traces and metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`. The other standard `OTEL_*` variables work too. Without that address it sends nothing.
+
+In the folder `telemetry`, `Instruments` has all names. `CallTracing` measures a call to us, `QuestionMeasuring` a question to a source, and `SiteRequestMeasuring` a request to a site.
+
+| Metric | Labels | Answers |
+|---|---|---|
+| `rpc.server.call.duration` | `rpc.method`, `rpc.response.status_code`, `error.type` | How are the calls to us doing? |
+| `source.question.duration` | `source`, `question`, `outcome` | Which site is slow or failing, and how? |
+| `http.client.request.duration` | `server.address`, `http.response.status_code`, `error.type`, `proxy` | Is it the site, the way there, or the extension? |
+| `http.client.active_requests` | `server.address` | Is something piling up? |
+| `proxy.connect.failures` | `proxy` | Which proxy is bad? |
+| `proxy.resting` | `proxy` | Which proxies are out right now? 1 rests, 0 is in use. |
+| `extension.installed` | `extension`, `version` | What was running when it broke? |
+| `jvm.memory.*`, `jvm.gc.duration`, `jvm.thread.count` | `jvm.memory.type` and others | Is it running out of memory? |
+
+All durations are in seconds. Calls and requests also carry the labels that the conventions of OpenTelemetry ask for: `rpc.system.name`, `http.request.method` and `server.port`.
+
+- `source` is the key that moe_radar uses, such as `mangafire_en`.
+- `question` is `popular`, `latest`, `search`, `read` or `image`.
+- `outcome` is `ok`, a reason from the table of failures, `CANCELLED` when the caller stopped waiting, or `UNKNOWN` for a fault of the gateway.
+- A read that is refused because the same manga is already being read never becomes a question. Only `rpc.server.call.duration` shows it, as `ABORTED`.
+- `proxy` is `none` without one.
+- `error.type` of a request is its status from 400 on, the Java exception, or `canceled` when we stopped waiting.
+
+A request to a site lasts from choosing its proxy and looking up its address until its answer was read. Waiting for the extension's own rate limit comes before that and does not count. Requests of the headless browser are not measured.
+
+### The log
+
+Every question writes one line. `siteMs` is the time in which at least one request was under way. The rest of `durationMs` went by without one: the extension's own rate limit, its work on the answers, the headless browser, or a queue, because OkHttp sends a host five requests at a time.
+
+```json
+{"message":"read ok","source":"mangafire_en","question":"read","outcome":"ok","durationMs":20310,"requests":3,"siteMs":1240,"proxy":"none","chapters":57,"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}
+```
+
+With `LOG_LEVEL=DEBUG` every single request to a site has a line too. No address in a log line or a trace has a query, because tokens live there.
+
+### Health
+
+The standard gRPC health service says `SERVING` once the installed extensions are loaded, and `NOT_SERVING` while the gateway shuts down. It then waits up to 5 seconds for calls that still run, and sends its last traces and metrics before Docker kills it after 10.
+
+Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a row without a good answer, the script ends the Java process, so that Docker starts the container again. That needs a restart policy, as in `docker-compose.yml`. It also needs `tini` as the first process of the container, because Linux does not let the first one be ended from inside.
+
 ## Where things are
 
 | Folder in `src/main/kotlin` | What it has |
@@ -89,7 +133,7 @@ Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which me
 | `moe/radar/mihon_gateway/service` | The calls by subject, the translation to proto (`ToProto`) and of failures (`Errors`) |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
 | `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, and which proxy a site goes through |
-| `moe/radar/mihon_gateway/telemetry` | Traces and log fields, from the caller to the site. It also carries the requested wait to OkHttp's threads. |
+| `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait to OkHttp's threads. |
 | `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat's `HeadlessWebViewProvider` finds `PlaywrightWebViewFallback` and its methods by name. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
 | `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
 | `eu/kanade`, `suwayomi` | Code from Mihon and Suwayomi that extensions build on |
@@ -99,8 +143,6 @@ Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which me
 The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or in `DATA_DIR`. Mount a volume there, as `docker-compose.yml` does. Without one, installed extensions, preferences and cookies are lost with the container.
 
 `server.conf` in that folder changes the settings. [`server-reference.conf`](src/main/resources/server-reference.conf) has the defaults.
-
-The standard `OTEL_*` variables set up tracing.
 
 The Playwright version in the `Dockerfile` has to be the one in `build.gradle.kts`.
 
