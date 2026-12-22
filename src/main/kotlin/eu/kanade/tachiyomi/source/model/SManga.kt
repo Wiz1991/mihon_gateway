@@ -12,6 +12,8 @@ interface SManga : Serializable {
 
     var title: String
 
+    var altTitles: List<String>
+
     var artist: String?
 
     var author: String?
@@ -24,9 +26,46 @@ interface SManga : Serializable {
 
     var thumbnail_url: String?
 
+    var language: String?
+
+    var originalLanguage: String?
+
+    var contentRating: ContentRating?
+
+    var externalLinks: List<ExternalLink>
+
+    var trackers: Map<Tracker, String>
+
     var update_strategy: UpdateStrategy
 
     var initialized: Boolean
+
+    class ExternalLink(
+        val label: String,
+        val url: String,
+        val language: String? = null,
+    )
+
+    enum class ContentRating {
+        Everyone,
+        Teen,
+        Mature,
+        Adults,
+    }
+
+    enum class Tracker {
+        AniList,
+        Bangumi,
+        Comick,
+        Hikka,
+        Kitsu,
+        MangaBaka,
+        MangaUpdates,
+        MyAnimeList,
+        Shikimori,
+        AnimePlanet,
+        NovelUpdates,
+    }
 
     companion object {
         const val UNKNOWN = 0
@@ -40,30 +79,3 @@ interface SManga : Serializable {
         fun create(): SManga = SMangaImpl()
     }
 }
-
-// fun SManga.toMangaInfo(): MangaInfo {
-//    return MangaInfo(
-//        key = this.url,
-//        title = this.title,
-//        artist = this.artist ?: "",
-//        author = this.author ?: "",
-//        description = this.description ?: "",
-//        genres = this.genre?.split(", ") ?: emptyList(),
-//        status = this.status,
-//        cover = this.thumbnail_url ?: ""
-//    )
-// }
-//
-// fun MangaInfo.toSManga(): SManga {
-//    val mangaInfo = this
-//    return SManga.create().apply {
-//        url = mangaInfo.key
-//        title = mangaInfo.title
-//        artist = mangaInfo.artist
-//        author = mangaInfo.author
-//        description = mangaInfo.description
-//        genre = mangaInfo.genres.joinToString(", ")
-//        status = mangaInfo.status
-//        thumbnail_url = mangaInfo.cover
-//    }
-// }
