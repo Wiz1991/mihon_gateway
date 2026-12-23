@@ -2,6 +2,7 @@ package moe.radar.mihon_gateway.extension
 
 import eu.kanade.tachiyomi.source.CatalogueSource
 import io.github.oshai.kotlinlogging.KotlinLogging
+import moe.radar.mihon_gateway.evasion.CheckEvasion
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -17,7 +18,12 @@ data class ExtensionRelease(
     val signingKeySha256: String,
 )
 
-class InstalledExtension(val release: ExtensionRelease, val jar: File, sources: List<CatalogueSource>) {
+class InstalledExtension(
+    val release: ExtensionRelease,
+    val jar: File,
+    sources: List<CatalogueSource>,
+    val evasions: Set<CheckEvasion> = emptySet(),
+) {
     val sourcesById: Map<Long, CatalogueSource> = buildMap {
         for (source in sources) {
             runCatching { put(source.id, source) }.onFailure {

@@ -12,6 +12,8 @@ import io.grpc.protobuf.StatusProto
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import moe.radar.mihon_gateway.extension.HeldBack
+import moe.radar.mihon_gateway.extension.wordsOf
 import moe.radar.mihon_gateway.network.ProxyDown
 import moe.radar.mihon_gateway.network.RequestedWait
 import java.io.IOException
@@ -28,6 +30,7 @@ enum class FailureReason(val code: Status.Code) {
     PROXY_DOWN(Status.Code.UNAVAILABLE),
     UNREADABLE(Status.Code.INTERNAL),
     REFUSED(Status.Code.FAILED_PRECONDITION),
+    HELD_BACK(Status.Code.FAILED_PRECONDITION),
     BUSY(Status.Code.ABORTED),
 }
 
@@ -47,7 +50,11 @@ private suspend fun stopIfCallerIsGone() = currentCoroutineContext().ensureActiv
 fun refused(message: String, cause: Throwable? = null): StatusException =
     failedCall(FailureReason.REFUSED, message, cause)
 
-fun refusedBecauseOf(failure: Throwable): StatusException = refused(firstMessage(causesOf(failure)), failure)
+fun refusedBecauseOf(failure: Throwable): StatusException {
+    val message = firstMessage(causesOf(failure))
+    if (failure !is HeldBack) return refused(message, failure)
+    return failedCall(FailureReason.HELD_BACK, message, failure, mapOf("held_back_reasons" to wordsOf(failure.evasions)))
+}
 
 fun busy(message: String): StatusException = failedCall(FailureReason.BUSY, message)
 

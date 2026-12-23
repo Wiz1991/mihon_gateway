@@ -53,6 +53,8 @@ An empty field means that the extension did not say.
 | `Chapter.number`, `volume` | Text, because 6.1 and 6.10 are different chapters. The extension's own number, never one read from the name. |
 | `Chapter.locked` | It cannot be read yet, or only by paying. `opens_at` says when it opens, or opened, if the extension knows. |
 | `date_upload`, `opens_at` | Milliseconds since 1970. 0 means unknown. |
+| `Extension.held_back_reasons` | Why the offered version is not installed: it gets around checks of the site. Empty when it does not, or when nobody has tried to install it yet. `has_update` stays set. |
+| `Extension.check_evasions` | The checks that the installed version gets around |
 | `Page.needs_gateway` | The picture has to come from `GetImage`. Without it, whoever reads can load `image_url` from the site. |
 | `Page.headers` | What has to be sent along then. Empty when `needs_gateway` is set. |
 | `Page.image_url` | Empty when the extension has to look it up first. `GetImage` does that. |
@@ -83,6 +85,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 | `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
 | `UNREADABLE` | The extension could not make sense of what the site sent, or could not run here, or stopped with words of its own. Also an image above 32 MB. |
 | `REFUSED` | We cannot do this: extension not installed or not safe to install, source unknown, preference or cookie not accepted. The message says why, and nothing was changed. |
+| `HELD_BACK` | The offered version of the extension gets around checks of the site, so it was not installed. The metadata `held_back_reasons` says which, separated by commas. |
 | `BUSY` | This manga is already being read, or the source already answers 20 calls. |
 
 Its metadata has `http_status`, when the site sent one, and `retry_after_seconds`, when the site said how long to wait, at most a day. A site behind Cloudflare that is simply down is `SITE_BLOCKED` with the status 503.
@@ -97,6 +100,27 @@ They come from the [Keiyoushi](https://github.com/keiyoushi/extensions) reposito
 - every file in the JAR is signed with that key, and the JAR loads no code from elsewhere
 - the JAR was built from the same release as the APK
 - an update is signed with the key of the installed version
+
+### Versions that get around a check
+
+A site may refuse us, with a 403, a captcha or a browser check, and the gateway accepts that. Some extensions do not. So `InstallExtension` and `UpdateExtension` read the code of a JAR before they run any of it. When it gets around such a check, they fail with `HELD_BACK`, and the installed version goes on running. `ListExtensions` says why, also after a restart, because `held-back.properties` beside the extensions keeps it.
+
+| Reason | What the code does |
+|---|---|
+| `turnstile` | It answers Cloudflare Turnstile in a page of its own, or sends an answer. |
+| `captcha` | It solves another captcha, or lets a solving service do it. |
+| `browser_check` | It answers a check such as Anubis, DDoS-Guard or WebShield, proves its work, makes up the cookie of a passed check, or lets a hidden browser pass and then asks again. |
+| `ignored_refusal` | After a 403 it sends the same request again, or the request with another user agent. |
+
+With `accept_check_evasion` a person can want one version all the same. The next version is held back again, so whoever remembers the decision has to send it each time. A version that was installed before goes on running and has its reasons in `check_evasions`.
+
+The code is only read, and names in it are shortened by the build. What counts is therefore the text in it and the order in which an interceptor sends its requests. That has limits:
+
+- A setting that is off does not count. MangaFire can solve its captcha, but only does when its setting `solve_captcha` is on. It is held back all the same.
+- Renewing a cookie after a 403 looks like `ignored_refusal`, even if it is only a login. Renewing a link or a token does not.
+- A check that passes by itself in the page an extension opens to read a chapter is not recognised. Neither is code that hides its texts, loads more code from the site, or asks again outside an interceptor.
+
+### Versions of the extension API
 
 The index is read again after five minutes, because GitHub lets us keep it that long. So a new version can take five minutes to show up.
 
@@ -154,6 +178,7 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 | `moe/radar/mihon_gateway/service` | The calls by subject, the translation to proto (`ToProto`) and of failures (`Errors`) |
 | `moe/radar/mihon_gateway/picture` | Which pictures can be loaded without us |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
+| `moe/radar/mihon_gateway/evasion` | Whether the code of an extension gets around checks of a site |
 | `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, and which proxy a site goes through |
 | `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait to OkHttp's threads. |
 | `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat's `HeadlessWebViewProvider` finds `PlaywrightWebViewFallback` and its methods by name. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
@@ -218,7 +243,7 @@ The gateway does not start while `server.conf` or the environment still has a se
 ./gradlew test
 ```
 
-They need no site and no repository: the extensions they install are real releases, kept in `src/test/resources/extensions`. The first run downloads the browsers of Playwright.
+They need no site and no repository: the extensions they install are real releases, kept in `src/test/resources/extensions`. Those that get around a check are made up: such a release with a class from `EvasiveSources`, signed with a key that is created for the run. The first run downloads the browsers of Playwright.
 
 ## Licence
 
