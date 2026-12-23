@@ -13,11 +13,12 @@ fun toBrowser(cookie: Cookie): BrowserCookie = BrowserCookie(cookie.name, cookie
 fun fromBrowser(cookie: BrowserCookie): Cookie = Cookie.Builder()
     .name(cookie.name)
     .value(cookie.value)
-    .domain(cookie.domain.removePrefix("."))
-    .path(cookie.path)
-    .expiresAt(if (cookie.expires > 0) (cookie.expires * 1000).toLong() else Long.MAX_VALUE)
+    .domain(requireNotNull(cookie.domain).removePrefix("."))
+    .path(requireNotNull(cookie.path))
     .apply {
-        if (cookie.secure) secure()
-        if (cookie.httpOnly) httpOnly()
+        val seconds = requireNotNull(cookie.expires)
+        expiresAt(if (seconds > 0) (seconds * 1000).toLong() else Long.MAX_VALUE)
+        if (requireNotNull(cookie.secure)) secure()
+        if (requireNotNull(cookie.httpOnly)) httpOnly()
     }
     .build()

@@ -24,20 +24,19 @@ FROM eclipse-temurin:21-jre-noble
 RUN groupadd -r mihon && \
     useradd -r -g mihon -d /home/mihon -m mihon
 
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends curl procps tini nodejs npm && \
-    mkdir -p /opt/playwright-browsers && \
-    npx playwright@1.51.0 install --with-deps chromium && \
-    chown -R mihon:mihon /opt/playwright-browsers && \
-    apt-get remove -y nodejs npm && \
-    apt-get autoremove -y && \
-    rm -rf /var/lib/apt/lists/* /root/.npm
-ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-
 WORKDIR /app
 
 COPY --from=builder --chown=mihon:mihon /build/build/install/mihon_gateway/lib ./lib
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl procps tini libatomic1 && \
+    mkdir -p /opt/playwright-browsers && \
+    java -cp "lib/*" com.microsoft.playwright.CLI install --with-deps chromium && \
+    chown -R mihon:mihon /opt/playwright-browsers && \
+    rm -rf /var/lib/apt/lists/*
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
 COPY --from=builder --chown=mihon:mihon /build/build/install/mihon_gateway/bin ./bin
 COPY healthcheck.sh ./
 
