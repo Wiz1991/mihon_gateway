@@ -2,6 +2,7 @@ package moe.radar.mihon_gateway.service
 
 import moe.radar.mihon_gateway.extension.ExtensionIndex
 import moe.radar.mihon_gateway.extension.ExtensionInstaller
+import moe.radar.mihon_gateway.extension.HeldBackReleases
 import moe.radar.mihon_gateway.extension.InstalledExtensions
 import moe.radar.mihon_gateway.proto.InstallExtensionRequest
 import moe.radar.mihon_gateway.proto.ListExtensionsResponse
@@ -13,20 +14,23 @@ class ExtensionCalls(
     private val index: ExtensionIndex,
     private val installed: InstalledExtensions,
     private val installer: ExtensionInstaller,
+    private val heldBack: HeldBackReleases,
 ) {
     suspend fun list(): ListExtensionsResponse {
         index.refreshUnlessItJustFailed()
-        val offered = index.offers.map { toProto(it, installed.find(it.pkgName)) }
+        val offered = index.offers.map { offer ->
+            toProto(offer, installed.find(offer.pkgName), heldBack.evasionsOf(offer.pkgName, offer.versionCode))
+        }
         val notOffered = installed.all().filter { index.find(it.release.packageName) == null }.map(::notOfferedToProto)
         return listExtensionsResponse { extensions += offered + notOffered }
     }
 
     suspend fun install(request: InstallExtensionRequest) =
-        explainFailure(::refusedBecauseOf) { installer.install(request.pkgName) }
+        explainFailure(::refusedBecauseOf) { installer.install(request.pkgName, request.acceptCheckEvasion) }
 
     suspend fun update(request: UpdateExtensionRequest) {
         installed.find(request.pkgName) ?: throw refused("${request.pkgName} is not installed")
-        explainFailure(::refusedBecauseOf) { installer.install(request.pkgName) }
+        explainFailure(::refusedBecauseOf) { installer.install(request.pkgName, request.acceptCheckEvasion) }
     }
 
     suspend fun uninstall(request: UninstallExtensionRequest) {

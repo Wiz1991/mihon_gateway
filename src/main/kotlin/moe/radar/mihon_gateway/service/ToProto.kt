@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SChapter.ContentAccess
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import moe.radar.mihon_gateway.evasion.CheckEvasion
 import moe.radar.mihon_gateway.extension.InstalledExtension
 import moe.radar.mihon_gateway.picture.PlainPicture
 import moe.radar.mihon_gateway.proto.Chapter
@@ -30,7 +31,11 @@ private const val HOW_EXTENSIONS_WRITE_NO_NUMBER = "nan"
 private val LOCALHOST_PLACEHOLDER = Regex("^https?://(localhost|127\\.0\\.0\\.1)(?=/)")
 private val TYPES_FROM_SPECIFIC_TO_GENERIC = listOf("manhwa", "manhua", "novel", "comic", "manga")
 
-fun toProto(offer: OnlineExtension, running: InstalledExtension?): Extension = extension {
+fun toProto(
+    offer: OnlineExtension,
+    running: InstalledExtension?,
+    heldBackFor: Set<CheckEvasion>,
+): Extension = extension {
     pkgName = offer.pkgName
     name = offer.name
     versionName = running?.release?.versionName ?: offer.versionName
@@ -40,6 +45,8 @@ fun toProto(offer: OnlineExtension, running: InstalledExtension?): Extension = e
     isInstalled = running != null
     hasUpdate = running != null && running.release.versionCode < offer.versionCode
     iconUrl = offer.iconUrl
+    heldBackReasons += heldBackFor.map { it.word }
+    checkEvasions += running?.evasions.orEmpty().map { it.word }
 }
 
 fun notOfferedToProto(running: InstalledExtension): Extension = extension {
@@ -50,6 +57,7 @@ fun notOfferedToProto(running: InstalledExtension): Extension = extension {
     lang = running.sourcesById.values.map { it.lang }.distinct().singleOrNull() ?: "all"
     isNsfw = running.release.isNsfw
     isInstalled = true
+    checkEvasions += running.evasions.map { it.word }
 }
 
 fun toProto(from: CatalogueSource, running: InstalledExtension, icon: String): Source = source {
