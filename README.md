@@ -158,6 +158,8 @@ The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or i
 
 `server.conf` in that folder changes the settings. [`server-reference.conf`](src/main/resources/server-reference.conf) has the defaults.
 
+Extensions bring their own code, but use our libraries. So Kotlin, coroutines, serialization, OkHttp and jsoup in `build.gradle.kts` have to be at least as new as in [their build](https://github.com/keiyoushi/extensions-source/blob/main/gradle/libs.versions.toml). If one is too old, an extension fails with `NoSuchMethodError`.
+
 The Playwright version in the `Dockerfile` has to be the one in `build.gradle.kts`.
 
 ### Proxies
