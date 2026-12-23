@@ -1,6 +1,8 @@
 package moe.radar.mihon_gateway.service
 
 import com.google.protobuf.ByteString
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.source.model.Page
 import kotlinx.coroutines.runBlocking
 import moe.radar.mihon_gateway.proto.getImageRequest
 import moe.radar.mihon_gateway.test.AndroidEnvironmentTest
@@ -8,6 +10,7 @@ import moe.radar.mihon_gateway.test.FakeSource
 import moe.radar.mihon_gateway.test.failureOf
 import moe.radar.mihon_gateway.test.gatewayWith
 import moe.radar.mihon_gateway.test.nextRequest
+import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -33,6 +36,18 @@ class ImageTest : AndroidEnvironmentTest() {
         assertEquals(ByteString.copyFrom(picture), image.bytes)
         assertEquals("image/webp", image.contentType)
         assertEquals("https://example.com/", site.nextRequest().getHeader("Referer"))
+    }
+
+    @Test
+    fun `a source whose pages need more than an address still gives its covers`() = runBlocking<Unit> {
+        site.enqueue(MockResponse().setBody("picture"))
+        val source = object : FakeSource(baseUrl = "https://example.com") {
+            override fun imageRequest(page: Page): Request = GET(page.url.split(",")[1])
+        }
+
+        val image = gatewayWith(source).service.getImage(request)
+
+        assertEquals("picture", image.bytes.toStringUtf8())
     }
 
     @Test

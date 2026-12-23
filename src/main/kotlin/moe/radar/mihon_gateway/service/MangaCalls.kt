@@ -2,7 +2,9 @@ package moe.radar.mihon_gateway.service
 
 import com.google.common.io.ByteStreams
 import com.google.protobuf.ByteString
+import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
@@ -28,6 +30,7 @@ import moe.radar.mihon_gateway.proto.getPopularMangaResponse
 import moe.radar.mihon_gateway.proto.readMangaResponse
 import moe.radar.mihon_gateway.proto.searchMangaResponse
 import moe.radar.mihon_gateway.telemetry.measureQuestion
+import okhttp3.Response
 import okhttp3.ResponseBody
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
@@ -114,7 +117,7 @@ class MangaCalls(private val installed: InstalledExtensions) {
         val source = installed.requireSource(request.sourceId) as? HttpSource
             ?: throw refused("Source ${request.sourceId} is not a website")
         return askSourceUnlessBusy(source, "image") {
-            source.getImage(Page(index = 0, imageUrl = request.url)).use { image ->
+            askForImage(source, request.url).use { image ->
                 getImageResponse {
                     bytes = readUpToTheLimit(image.body)
                     contentType = image.header("Content-Type") ?: "application/octet-stream"
@@ -122,6 +125,15 @@ class MangaCalls(private val installed: InstalledExtensions) {
             }
         }
     }
+
+    private suspend fun askForImage(source: HttpSource, url: String): Response = try {
+        source.getImage(Page(index = 0, imageUrl = url))
+    } catch (_: IndexOutOfBoundsException) {
+        askForImageThatIsNoPage(source, url)
+    }
+
+    private suspend fun askForImageThatIsNoPage(source: HttpSource, url: String): Response =
+        source.client.newCall(GET(url, source.headers)).awaitSuccess()
 
     private suspend fun <T> askSourceUnlessBusy(
         source: CatalogueSource,
