@@ -22,6 +22,7 @@ class MangaSourceService(
     private val extensions: ExtensionCalls,
     private val sources: SourceCalls,
     private val manga: MangaCalls,
+    private val pages: PageCalls,
     private val cookies: CookieCalls,
 ) : MangaSourceServiceCoroutineImplBase() {
     override suspend fun listExtensions(request: ListExtensionsRequest) = extensions.list()
@@ -37,7 +38,7 @@ class MangaSourceService(
     override suspend fun getLatestManga(request: GetLatestMangaRequest) = manga.latest(request)
     override suspend fun searchManga(request: SearchMangaRequest) = manga.search(request)
     override suspend fun readManga(request: ReadMangaRequest) = manga.read(request)
-    override suspend fun getImage(request: GetImageRequest) = manga.image(request)
+    override suspend fun getImage(request: GetImageRequest) = pages.image(request)
 
     override suspend fun setCookies(request: SetCookiesRequest) = done { cookies.setCookies(request) }
     override suspend fun getCookies(request: GetCookiesRequest) = cookies.getCookies(request)
