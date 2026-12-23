@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.network.GET
 import moe.radar.mihon_gateway.test.LocalHttpProxy
 import moe.radar.mihon_gateway.test.addressWhereNobodyAnswers
 import moe.radar.mihon_gateway.test.httpsSite
+import moe.radar.mihon_gateway.test.outsideExceptThisMachine
 import moe.radar.mihon_gateway.test.trustHttpsSite
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -42,7 +43,7 @@ class ProxyForEachSiteTest {
         return OkHttpClient.Builder()
             .trustHttpsSite()
             .callTimeout(20.seconds)
-            .sendThrough(ProxyForEachSite(ProxyRotation(proxies, rotateEvery), clock))
+            .sendThrough(ProxyForEachSite(ProxyRotation(proxies, rotateEvery), outsideExceptThisMachine, clock))
             .build()
     }
 

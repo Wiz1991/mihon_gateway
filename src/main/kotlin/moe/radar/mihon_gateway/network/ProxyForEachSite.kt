@@ -8,6 +8,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
@@ -29,10 +30,24 @@ fun OkHttpClient.Builder.sendThrough(proxies: ProxyForEachSite): OkHttpClient.Bu
         .addNetworkInterceptor(LeaveFormerProxyInterceptor(proxies))
 }
 
-class ProxyForEachSite(val rotation: ProxyRotation, val clock: Clock = Clock.System) : ProxySelector(), ProxyUse {
+class ProxyForEachSite(
+    val rotation: ProxyRotation,
+    private val outsideOnly: OutsideOnly = OutsideOnly(),
+    val clock: Clock = Clock.System,
+) : ProxySelector(), ProxyUse {
     private val logger = KotlinLogging.logger {}
 
-    override fun select(uri: URI): List<Proxy> = listOf(firstThatAnswers(uri.toString().toHttpUrl().host).javaProxy)
+    override fun select(uri: URI): List<Proxy> {
+        val host = uri.toString().toHttpUrl().host
+        requireOutsideWithoutRetry(host)
+        return listOf(firstThatAnswers(host).javaProxy)
+    }
+
+    private fun requireOutsideWithoutRetry(host: String) = try {
+        outsideOnly.requireOutside(host)
+    } catch (refusal: LeadsInside) {
+        throw UncheckedIOException(refusal)
+    }
 
     override fun connectFailed(uri: URI, address: SocketAddress, failure: IOException) = Unit
 

@@ -10,6 +10,7 @@ import moe.radar.mihon_gateway.test.addressWhereNobodyAnswers
 import moe.radar.mihon_gateway.test.eventsLoggedDuring
 import moe.radar.mihon_gateway.test.httpsSite
 import moe.radar.mihon_gateway.test.nextRequest
+import moe.radar.mihon_gateway.test.outsideExceptThisMachine
 import moe.radar.mihon_gateway.test.withNetworkSettings
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -42,7 +43,7 @@ class BrowserBehindProxyTest : BrowserTest() {
 
     private fun goThrough(vararg proxies: String): NetworkHelper {
         val addresses = proxies.joinToString { "\"$it\"" }
-        val network = withNetworkSettings("proxies = [$addresses]") { NetworkHelper(get<Application>()) }
+        val network = withNetworkSettings("proxies = [$addresses]") { NetworkHelper(get<Application>(), outsideExceptThisMachine) }
         getKoin().declare(network)
         return network
     }

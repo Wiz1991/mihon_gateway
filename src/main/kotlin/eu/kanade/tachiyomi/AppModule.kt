@@ -12,14 +12,15 @@ import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
+import moe.radar.mihon_gateway.network.OutsideOnly
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-fun createAppModule(app: Application): Module {
+fun createAppModule(app: Application, outsideOnly: OutsideOnly): Module {
     return module {
         single { app }
 
-        single { NetworkHelper(app) }
+        single { NetworkHelper(app, outsideOnly) }
 
         single { JavaScriptEngine(app) }
 

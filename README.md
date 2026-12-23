@@ -81,7 +81,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 | `SITE_RATE_LIMITED` | The site asked us to slow down. |
 | `SITE_BLOCKED` | The site refused us, or its protection stopped us. The gateway does not try to get around that. |
 | `SITE_NOT_FOUND` | The page of the manga or the chapter is gone (404 or 410). |
-| `SITE_DOWN` | The site did not answer, or not in time, or answered with a server error. |
+| `SITE_DOWN` | The site did not answer, or not in time, or answered with a server error. Or its address leads into our own network. |
 | `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
 | `UNREADABLE` | The extension could not make sense of what the site sent, or could not run here, or stopped with words of its own. Also an image above 32 MB. |
 | `REFUSED` | We cannot do this: extension not installed or not safe to install, source unknown, preference or cookie not accepted. The message says why, and nothing was changed. |
@@ -179,7 +179,7 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 | `moe/radar/mihon_gateway/picture` | Which pictures can be loaded without us |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
 | `moe/radar/mihon_gateway/evasion` | Whether the code of an extension gets around checks of a site |
-| `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, and which proxy a site goes through |
+| `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, which proxy a site goes through, and that no request goes into our own network |
 | `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait to OkHttp's threads. |
 | `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat's `HeadlessWebViewProvider` finds `PlaywrightWebViewFallback` and its methods by name. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
 | `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
@@ -208,6 +208,14 @@ The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or i
 Extensions bring their own code, but use our libraries. So Kotlin, coroutines, serialization, OkHttp and jsoup in `build.gradle.kts` have to be at least as new as in [their build](https://github.com/keiyoushi/extensions-source/blob/main/gradle/libs.versions.toml). If one is too old, an extension fails with `NoSuchMethodError`.
 
 The Playwright version in the `Dockerfile` has to be the one in `build.gradle.kts`.
+
+### Our own network
+
+A site can list a picture at `http://192.168.1.1/`, or send us there. So the client that all extensions share asks only addresses outside: not this machine, no private or link-local network, not Tailscale (100.64.0.0/10), and the same for IPv6. It looks at the address it is about to connect to, so names that lead inside and redirects are covered too.
+
+The proxies in the settings may be inside. A proxy looks up names itself, so the gateway looks them up as well before it asks. A name that only the proxy knows goes through.
+
+The headless browser does not open a page inside. But a page outside can still send it there, because Chromium makes its own connections. Only a rule in the network of the container closes that.
 
 ### Proxies
 
