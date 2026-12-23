@@ -1,9 +1,11 @@
 package moe.radar.mihon_gateway.extension
 
+import moe.radar.mihon_gateway.evasion.classFilesOf
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlin.reflect.KClass
 
 fun withUnsignedClass(jar: ByteArray): ByteArray {
     val files = unzip(jar)
@@ -20,6 +22,9 @@ fun withClassPathToElsewhere(jar: ByteArray): ByteArray {
 
 fun withSignaturesOnly(jar: ByteArray): ByteArray = zip(unzip(jar).filterKeys { it.startsWith("META-INF/") })
 
+fun withClasses(jar: ByteArray, vararg classes: KClass<*>): ByteArray =
+    zip(unzip(jar).filterKeys { !it.startsWith("META-INF/") } + classes.flatMap(::classFilesOf))
+
 fun withDocumentType(jar: ByteArray): ByteArray {
     val files = unzip(jar).filterKeys { !it.startsWith("META-INF/") }
     val manifest = files.getValue("AndroidManifest.xml").decodeToString()
@@ -31,7 +36,7 @@ private fun unzip(jar: ByteArray): Map<String, ByteArray> = ZipInputStream(jar.i
     generateSequence { archive.nextEntry }.associate { it.name to archive.readBytes() }
 }
 
-private fun zip(files: Map<String, ByteArray>): ByteArray {
+fun zip(files: Map<String, ByteArray>): ByteArray {
     val jar = ByteArrayOutputStream()
     ZipOutputStream(jar).use { archive ->
         for ((name, content) in files) {

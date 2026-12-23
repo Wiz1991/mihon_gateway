@@ -51,6 +51,8 @@ dependencies {
 
     implementation("org.ow2.asm:asm:9.8")
     implementation("org.ow2.asm:asm-commons:9.8")
+    implementation("org.ow2.asm:asm-tree:9.8")
+    implementation("org.ow2.asm:asm-analysis:9.8")
 
     implementation("net.dongliu:apk-parser:2.6.10")
     implementation("com.android.tools.build:apksig:8.13.0")
