@@ -44,33 +44,33 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.13.0")
 
-    implementation("io.insert-koin:koin-core:4.1.1")
+    implementation("io.insert-koin:koin-core:4.2.2")
 
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("com.github.null2264:injekt-koin:ee267b2e27")
 
-    implementation("org.ow2.asm:asm:9.8")
-    implementation("org.ow2.asm:asm-commons:9.8")
-    implementation("org.ow2.asm:asm-tree:9.8")
-    implementation("org.ow2.asm:asm-analysis:9.8")
+    implementation("org.ow2.asm:asm:9.11.1")
+    implementation("org.ow2.asm:asm-commons:9.11.1")
+    implementation("org.ow2.asm:asm-tree:9.11.1")
+    implementation("org.ow2.asm:asm-analysis:9.11.1")
 
     implementation("net.dongliu:apk-parser:2.6.10")
-    implementation("com.android.tools.build:apksig:8.13.0")
+    implementation("com.android.tools.build:apksig:9.5.3")
 
-    implementation("androidx.annotation:annotation:1.9.1")
+    implementation("androidx.annotation:annotation:1.11.0")
 
     implementation("com.russhwolf:multiplatform-settings-jvm:1.3.0")
     implementation("com.russhwolf:multiplatform-settings-serialization-jvm:1.3.0")
 
     implementation("xmlpull:xmlpull:1.1.3.4a")
 
-    implementation("com.ibm.icu:icu4j:77.1")
+    implementation("com.ibm.icu:icu4j:79.1")
 
-    implementation("com.typesafe:config:1.4.5")
+    implementation("com.typesafe:config:1.4.10")
     implementation("io.github.config4k:config4k:0.7.0")
 
-    implementation("io.github.oshai:kotlin-logging-jvm:7.0.13")
-    implementation("ch.qos.logback:logback-classic:1.5.13")
+    implementation("io.github.oshai:kotlin-logging-jvm:8.0.7")
+    implementation("ch.qos.logback:logback-classic:1.6.8")
     implementation("net.logstash.logback:logstash-logback-encoder:8.0")
 
     implementation(platform("io.opentelemetry:opentelemetry-bom:1.45.0"))
@@ -86,11 +86,11 @@ dependencies {
 
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 
-    implementation("com.microsoft.playwright:playwright:1.51.0")
+    implementation("com.microsoft.playwright:playwright:1.66.1")
 
     testImplementation(kotlin("test"))
     testImplementation("io.grpc:grpc-netty-shaded:1.76.0")
-    testImplementation("io.insert-koin:koin-test:4.1.1")
+    testImplementation("io.insert-koin:koin-test:4.2.2")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     testImplementation("com.github.Suwayomi:android-jar:1.0.0")
