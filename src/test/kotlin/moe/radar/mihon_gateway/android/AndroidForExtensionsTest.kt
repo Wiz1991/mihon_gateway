@@ -14,15 +14,20 @@ import android.widget.AbsoluteLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import moe.radar.mihon_gateway.test.AndroidEnvironmentTest
 import moe.radar.mihon_gateway.test.onMainThread
 import org.junit.jupiter.api.Test
 import org.koin.test.get
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import xyz.nulldev.androidcompat.androidimpl.CustomContext
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -38,6 +43,12 @@ class AndroidForExtensionsTest : AndroidEnvironmentTest() {
         val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
         image.setRGB(0, 0, RED)
         return ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
+    }
+
+    @Test
+    fun `an extension gets the readers for JSON and ProtoBuf that Mihon gives it`() {
+        assertNotNull(Injekt.get<Json>())
+        assertNotNull(Injekt.get<ProtoBuf>())
     }
 
     @Test

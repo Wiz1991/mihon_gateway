@@ -11,6 +11,7 @@ import android.app.Application
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -28,5 +29,7 @@ fun createAppModule(app: Application): Module {
                 explicitNulls = false
             }
         }
+
+        single<ProtoBuf> { ProtoBuf }
     }
 }
