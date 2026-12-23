@@ -1,10 +1,13 @@
 package moe.radar.mihon_gateway.browser
 
+import android.app.Application
+import eu.kanade.tachiyomi.network.NetworkHelper
 import moe.radar.mihon_gateway.test.Bridge
 import moe.radar.mihon_gateway.test.nextRequest
 import moe.radar.mihon_gateway.test.onMainThread
 import okhttp3.Cookie
 import org.junit.jupiter.api.Test
+import org.koin.test.get
 import kotlin.test.assertEquals
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -92,6 +95,20 @@ class PlaywrightWebViewFallbackTest : BrowserTest() {
 
         val screen = webView.resources.displayMetrics
         assertEquals("[${screen.widthPixels},${screen.heightPixels}]", webView.answerTo("[innerWidth, innerHeight]"))
+    }
+
+    @Test
+    fun `a page inside our own network is not opened`() {
+        val network = get<NetworkHelper>()
+        getKoin().declare(NetworkHelper(get<Application>()))
+        try {
+            webView.failToLoad(page)
+        } finally {
+            getKoin().declare(network)
+        }
+
+        assertEquals("Playwright error: ${page.host} leads into our own network", whyItFailed)
+        assertEquals(0, site.requestCount)
     }
 
     @Test

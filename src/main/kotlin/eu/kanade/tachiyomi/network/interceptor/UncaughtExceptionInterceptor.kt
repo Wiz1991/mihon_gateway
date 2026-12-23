@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.network.interceptor
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
+import java.io.UncheckedIOException
 
 /**
  * Catches any uncaught exceptions from later in the chain and rethrows as a non-fatal
@@ -16,6 +17,8 @@ class UncaughtExceptionInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response =
         try {
             chain.proceed(chain.request())
+        } catch (e: UncheckedIOException) {
+            throw e.cause!!
         } catch (e: Exception) {
             if (e is IOException) {
                 throw e

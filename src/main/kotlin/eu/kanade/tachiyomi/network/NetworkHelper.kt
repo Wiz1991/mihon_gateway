@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import moe.radar.mihon_gateway.config.NetworkConfigModule
+import moe.radar.mihon_gateway.network.OutsideOnly
 import moe.radar.mihon_gateway.network.ProxyForEachSite
 import moe.radar.mihon_gateway.network.ProxyRotation
 import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
@@ -38,6 +39,7 @@ import java.util.concurrent.TimeUnit
 
 class NetworkHelper(
     context: Context,
+    val outsideOnly: OutsideOnly = OutsideOnly(),
 ) {
     //    private val preferences: PreferencesHelper by injectLazy()
 
@@ -55,7 +57,7 @@ class NetworkHelper(
     }
     // Tachidesk <--
 
-    val proxies: ProxyForEachSite? = proxiesFrom(GlobalConfigManager.module<NetworkConfigModule>())
+    val proxies: ProxyForEachSite? = proxiesFrom(GlobalConfigManager.module<NetworkConfigModule>(), outsideOnly)
 
     private val userAgent =
         MutableStateFlow(
@@ -103,7 +105,7 @@ class NetworkHelper(
                 CloudflareInterceptor(setUserAgent = { userAgent.value = it }),
             )
 
-            proxies?.let { builder.sendThrough(it) }
+            if (proxies == null) builder.socketFactory(outsideOnly) else builder.sendThrough(proxies)
 
             // when (preferences.dohProvider().get()) {
             //     PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
@@ -129,5 +131,7 @@ class NetworkHelper(
     val cloudflareClient by lazy { client }
 }
 
-private fun proxiesFrom(settings: NetworkConfigModule): ProxyForEachSite? =
-    if (settings.proxies.isEmpty()) null else ProxyForEachSite(ProxyRotation(settings.proxies, settings.rotateEvery))
+private fun proxiesFrom(settings: NetworkConfigModule, outsideOnly: OutsideOnly): ProxyForEachSite? {
+    if (settings.proxies.isEmpty()) return null
+    return ProxyForEachSite(ProxyRotation(settings.proxies, settings.rotateEvery), outsideOnly)
+}

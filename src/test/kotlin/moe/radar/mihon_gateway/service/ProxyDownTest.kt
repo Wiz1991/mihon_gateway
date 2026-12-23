@@ -19,6 +19,7 @@ import moe.radar.mihon_gateway.test.addressWhereNobodyAnswers
 import moe.radar.mihon_gateway.test.eventsLoggedDuring
 import moe.radar.mihon_gateway.test.failureOf
 import moe.radar.mihon_gateway.test.httpsSite
+import moe.radar.mihon_gateway.test.outsideExceptThisMachine
 import moe.radar.mihon_gateway.test.popular
 import moe.radar.mihon_gateway.test.withNetworkSettings
 import okhttp3.mockwebserver.MockWebServer
@@ -37,7 +38,7 @@ class ProxyDownTest : AndroidEnvironmentTest() {
 
     private fun networkThrough(vararg proxies: String): NetworkHelper {
         val addresses = proxies.joinToString { "\"$it\"" }
-        return withNetworkSettings("proxies = [$addresses]") { NetworkHelper(get<Application>()) }
+        return withNetworkSettings("proxies = [$addresses]") { NetworkHelper(get<Application>(), outsideExceptThisMachine) }
     }
 
     private suspend fun failureOfAList(network: NetworkHelper, url: String): FailedCall = failureOf {

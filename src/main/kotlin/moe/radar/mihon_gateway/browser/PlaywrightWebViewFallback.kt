@@ -52,6 +52,7 @@ class PlaywrightWebViewFallback(
     fun destroy() = browser.close()
 
     private suspend fun load(page: Page) {
+        network.outsideOnly.requireOutside(address.host)
         page.context().addCookies(network.cookieStore.get(address).map(::toBrowser))
         for ((name, target) in jsInterfacesNow) page.letScriptsCall(target, name)
 
