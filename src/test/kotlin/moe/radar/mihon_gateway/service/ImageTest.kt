@@ -51,6 +51,59 @@ class ImageTest : AndroidEnvironmentTest() {
     }
 
     @Test
+    fun `a page gets back the address that it was listed with`() = runBlocking<Unit> {
+        site.enqueue(MockResponse().setBody("picture"))
+        val source = object : FakeSource() {
+            override fun imageRequest(page: Page): Request = GET(page.url.split(",")[1] + page.imageUrl)
+        }
+        val server = site.url("/").toString().removeSuffix("/")
+
+        val image = gatewayWith(source).service.getImage(
+            getImageRequest { sourceId = source.id; url = "/data/1.jpg"; pageUrl = "2026,$server" },
+        )
+
+        assertEquals("picture", image.bytes.toStringUtf8())
+        assertEquals("/data/1.jpg", site.nextRequest().path)
+    }
+
+    @Test
+    fun `a page whose picture has no address yet is looked up first`() = runBlocking<Unit> {
+        site.enqueue(MockResponse().setBody("picture"))
+        val source = object : FakeSource() {
+            override suspend fun getImageUrl(page: Page) = page.url.replace("/reader/", "/pictures/")
+        }
+
+        gatewayWith(source).service.getImage(
+            getImageRequest { sourceId = source.id; pageUrl = site.url("/reader/1").toString() },
+        )
+
+        assertEquals("/pictures/1", site.nextRequest().path)
+    }
+
+    @Test
+    fun `a page that the extension cannot ask for is not mistaken for a cover`() = runBlocking<Unit> {
+        val source = object : FakeSource() {
+            override fun imageRequest(page: Page): Request = GET(page.url.split(",")[1])
+        }
+
+        val failure = failureOf {
+            gatewayWith(source).service.getImage(
+                getImageRequest { sourceId = source.id; url = site.url("/1.jpg").toString(); pageUrl = "one part" },
+            )
+        }
+
+        assertEquals("UNREADABLE", failure.reason)
+        assertEquals(0, site.requestCount)
+    }
+
+    @Test
+    fun `an image without any address is refused`() = runBlocking<Unit> {
+        val failure = failureOf { gatewayWith(source).service.getImage(getImageRequest { sourceId = source.id }) }
+
+        assertEquals("REFUSED", failure.reason)
+    }
+
+    @Test
     fun `a missing image does not mean that the manga is gone`() = runBlocking<Unit> {
         site.enqueue(MockResponse().setResponseCode(404))
 
