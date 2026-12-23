@@ -1,8 +1,8 @@
 import com.google.protobuf.gradle.id
 
 plugins {
-    kotlin("jvm") version "2.2.20"
-    kotlin("plugin.serialization") version "2.2.20"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.serialization") version "2.4.21"
     id("com.google.protobuf") version "0.9.4"
     application
 }
@@ -28,24 +28,24 @@ dependencies {
     implementation("com.google.protobuf:protobuf-java-util:3.25.1")
     implementation("com.linecorp.armeria:armeria-grpc:1.33.4")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-jdk8:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-jdk8:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:1.11.0")
 
-    implementation("com.squareup.okhttp3:okhttp:5.2.1")
-    implementation("com.squareup.okhttp3:okhttp-brotli:5.2.1")
-    implementation("com.squareup.okhttp3:okhttp-zstd:5.2.1")
-    implementation("com.squareup.okio:okio:3.16.2")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.squareup.okhttp3:okhttp-brotli:5.5.1")
+    implementation("com.squareup.okhttp3:okhttp-zstd:5.5.1")
+    implementation("com.squareup.okio:okio:3.18.2")
 
     implementation("io.reactivex:rxjava:1.3.8")
     implementation("io.reactivex:rxandroid:1.2.1")
 
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-okio:1.13.0")
 
     implementation("io.insert-koin:koin-core:4.1.1")
 
-    implementation("org.jsoup:jsoup:1.21.2")
+    implementation("org.jsoup:jsoup:1.24.1")
     implementation("com.github.null2264:injekt-koin:ee267b2e27")
 
     implementation("org.ow2.asm:asm:9.8")
@@ -89,7 +89,7 @@ dependencies {
     testImplementation("io.grpc:grpc-netty-shaded:1.76.0")
     testImplementation("io.insert-koin:koin-test:4.1.1")
     testImplementation("io.opentelemetry:opentelemetry-sdk-testing")
-    testImplementation("com.squareup.okhttp3:mockwebserver:5.2.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     testImplementation("com.github.Suwayomi:android-jar:1.0.0")
 }
 
@@ -130,8 +130,8 @@ tasks.test {
 kotlin {
     jvmToolchain(21)
     compilerOptions {
-        freeCompilerArgs.add("-Xcontext-receivers")
         freeCompilerArgs.add("-opt-in=kotlinx.serialization.ExperimentalSerializationApi")
         freeCompilerArgs.add("-opt-in=kotlin.time.ExperimentalTime")
+        freeCompilerArgs.add("-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi")
     }
 }
