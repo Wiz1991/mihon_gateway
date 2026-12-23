@@ -14,6 +14,7 @@ import moe.radar.mihon_gateway.proto.GetPopularMangaResponse
 import moe.radar.mihon_gateway.proto.getPopularMangaRequest
 import org.koin.core.context.GlobalContext
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 
 open class FakeSource(
     override val name: String = "Fake site",
@@ -27,7 +28,7 @@ open class FakeSource(
 
     var filtersOfLastSearch: FilterList? = null
         private set
-    val detailsAskedFor = mutableListOf<Boolean>()
+    val detailsAskedFor = CopyOnWriteArrayList<Boolean>()
 
     override fun getFilterList() = filters
 
