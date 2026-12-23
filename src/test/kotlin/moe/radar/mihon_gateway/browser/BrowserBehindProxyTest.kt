@@ -10,6 +10,7 @@ import moe.radar.mihon_gateway.test.addressWhereNobodyAnswers
 import moe.radar.mihon_gateway.test.eventsLoggedDuring
 import moe.radar.mihon_gateway.test.httpsSite
 import moe.radar.mihon_gateway.test.nextRequest
+import moe.radar.mihon_gateway.test.onMainThread
 import moe.radar.mihon_gateway.test.outsideExceptThisMachine
 import moe.radar.mihon_gateway.test.withNetworkSettings
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -22,6 +23,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -58,6 +60,19 @@ class BrowserBehindProxyTest : BrowserTest() {
         webView.answerTo("fetch('http://later.example/', {mode: 'no-cors'}).then(() => 'done')")
 
         assertEquals(listOf("$PAGE", "http://images.example/cover", "http://later.example/"), proxy.asked)
+    }
+
+    @Test
+    fun `a document without a base address still uses the proxy for its scripts`() {
+        goThrough("http://anna:right@${proxy.name}")
+        val address = "http://one.example/part.js"
+        site.enqueue(MockResponse().setHeader("Content-Type", "application/javascript").setBody("document.title = 'Ready'"))
+
+        val news = webView.load { loadDataWithBaseURL(null, "<script src='$address'></script>", null, null, null) }
+
+        assertEquals("loaded about:blank", news.poll(20, SECONDS))
+        assertEquals(listOf(address), proxy.asked)
+        assertEquals("Ready", onMainThread { webView.title })
     }
 
     @Test

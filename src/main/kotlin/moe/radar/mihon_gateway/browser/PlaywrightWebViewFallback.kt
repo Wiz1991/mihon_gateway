@@ -5,13 +5,17 @@ import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.microsoft.playwright.Page
+import com.microsoft.playwright.PlaywrightException
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.coroutines.CancellationException
+import moe.radar.mihon_gateway.network.LeadsInside
+import moe.radar.mihon_gateway.network.ProxyDown
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
-import java.util.Collections
-import java.util.WeakHashMap
+import xyz.nulldev.androidcompat.webkit.BrowserPage
+import xyz.nulldev.androidcompat.webkit.WebDocument
 
 private const val LONGEST_SCRIPT_MS = 20_000
 private const val ANSWER_TO_SCRIPT_AS_ANDROID_GIVES_IT = """
@@ -21,55 +25,65 @@ private const val ANSWER_TO_SCRIPT_AS_ANDROID_GIVES_IT = """
     ]).then(answer => JSON.stringify(answer) ?? 'null')
 """
 
-private val lastBrowserOf = Collections.synchronizedMap(WeakHashMap<WebView, OwnBrowser>())
-
 class PlaywrightWebViewFallback(
     private val webView: WebView,
-    jsInterfaces: Map<String, Any>,
-    private val webViewClient: WebViewClient?,
-    private val url: String,
-) : KoinComponent {
+    private val document: WebDocument,
+) : BrowserPage, KoinComponent {
     private val logger = KotlinLogging.logger {}
-    private val address by lazy { url.toHttpUrl() }
     private val network = get<NetworkHelper>()
-    private val jsInterfacesNow = jsInterfaces.toMap()
+    private val address = document.url.toHttpUrlOrNull()
     private val webViewThread = Handler(Looper.myLooper())
-    private val browser = OwnBrowser(chooseProxy = { network.proxies?.firstThatAnswers(address.host) })
+    private val browser = OwnBrowser(chooseProxy = {
+        network.proxies?.firstThatAnswers(address?.host ?: "inline.invalid")
+    })
 
     @Volatile
     private var loadedPage: Page? = null
 
-    fun execute() {
-        lastBrowserOf.put(webView, browser)?.close()
-        browser.open(::load, onFailure = ::reportFailure)
+    override val title: String get() = askPage { it.title() }.orEmpty()
+
+    override fun load(client: WebViewClient?, interfaces: Map<String, Any>) {
+        browser.open(use = { page, proxy ->
+            address?.let { network.outsideOnly.requireOutside(it.host) }
+            tellClient { client?.onPageStarted(webView, document.url, null) }
+
+            address?.let { page.context().addCookies(network.cookieStore.get(it).map(::toBrowser)) }
+            for ((name, target) in interfaces) page.letScriptsCall(target, name)
+            page.openDocument(document, network.outsideOnly, proxy)
+            address?.let { network.cookieStore.addAll(it, page.context().cookies().map(::fromBrowser)) }
+            loadedPage = page
+
+            tellClient { client?.onPageFinished(webView, document.url) }
+        }, onFailure = { failure ->
+            val reason = when (failure) {
+                is LeadsInside, is ProxyDown -> failure.message
+                else -> failure.javaClass.simpleName
+            }
+            logger.warn { "WebView load failed: $reason" }
+            tellClient { client?.onReceivedError(webView, WebViewClient.ERROR_UNKNOWN, "Playwright error: $reason", document.url) }
+        })
     }
 
-    fun evaluateJavascript(script: String): String? {
+    override fun evaluateJavascript(script: String): String? =
+        askPage { it.evaluate(ANSWER_TO_SCRIPT_AS_ANDROID_GIVES_IT, script) as String }
+
+    private fun askPage(question: (Page) -> String): String? {
         val page = loadedPage ?: return null
-        return browser.ask { page.evaluate(ANSWER_TO_SCRIPT_AS_ANDROID_GIVES_IT, script) as String }
+        if (browser.isClosed) return null
+        return try {
+            browser.ask { question(page) }
+        } catch (_: CancellationException) {
+            null
+        } catch (_: PlaywrightException) {
+            null
+        }
     }
 
-    fun destroy() = browser.close()
-
-    private suspend fun load(page: Page) {
-        network.outsideOnly.requireOutside(address.host)
-        page.context().addCookies(network.cookieStore.get(address).map(::toBrowser))
-        for ((name, target) in jsInterfacesNow) page.letScriptsCall(target, name)
-
-        page.navigate(url)
-        page.waitForLoadState()
-        network.cookieStore.addAll(address, page.context().cookies().map(::fromBrowser))
-        loadedPage = page
-
-        tellClient { onPageFinished(webView, url) }
+    override fun close() {
+        loadedPage = null
+        browser.close()
     }
 
-    private suspend fun reportFailure(failure: Exception) {
-        logger.error(failure) { "Playwright navigation failed for $url" }
-        val description = "Playwright error: ${failure.message}"
-        tellClient { onReceivedError(webView, WebViewClient.ERROR_UNKNOWN, description, url) }
-    }
-
-    private suspend fun tellClient(news: WebViewClient.() -> Unit) =
-        webViewThread.postOnceItsThreadSleeps { if (!browser.isClosed) webViewClient?.news() }
+    private suspend fun tellClient(news: () -> Unit) =
+        webViewThread.postOnceItsThreadSleeps { if (!browser.isClosed) news() }
 }

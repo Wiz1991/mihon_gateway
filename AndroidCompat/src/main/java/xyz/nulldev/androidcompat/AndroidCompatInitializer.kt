@@ -6,7 +6,9 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import xyz.nulldev.androidcompat.config.ApplicationInfoConfigModule
 import xyz.nulldev.androidcompat.config.FilesConfigModule
 import xyz.nulldev.androidcompat.config.SystemConfigModule
+import xyz.nulldev.androidcompat.webkit.BrowserPage
 import xyz.nulldev.androidcompat.webkit.HeadlessWebViewProvider
+import xyz.nulldev.androidcompat.webkit.WebDocument
 import xyz.nulldev.ts.config.GlobalConfigManager
 import java.util.concurrent.CountDownLatch
 
@@ -16,7 +18,7 @@ import java.util.concurrent.CountDownLatch
 class AndroidCompatInitializer {
     private val logger = KotlinLogging.logger {}
 
-    fun init() {
+    fun init(createPage: (WebView, WebDocument) -> BrowserPage) {
         // Register config modules
         GlobalConfigManager.registerModules(
             FilesConfigModule.register(GlobalConfigManager.config),
@@ -28,7 +30,7 @@ class AndroidCompatInitializer {
         initMainLooper()
 
         // Register headless WebView provider factory
-        WebView.setProviderFactory { webView -> HeadlessWebViewProvider(webView) }
+        WebView.setProviderFactory { webView -> HeadlessWebViewProvider(webView, createPage) }
         logger.info { "HeadlessWebViewProvider registered" }
 
         // Set some properties extensions use

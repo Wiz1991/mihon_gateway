@@ -50,7 +50,9 @@ abstract class BrowserTest : AndroidEnvironmentTest() {
 
     protected fun newWebView(): WebView = onMainThread { WebView(CustomContext()) }
 
-    protected fun WebView.load(address: HttpUrl): BlockingQueue<String> {
+    protected fun WebView.load(address: HttpUrl) = load { loadUrl(address.toString()) }
+
+    protected fun WebView.load(start: WebView.() -> Unit): BlockingQueue<String> {
         val news = LinkedBlockingQueue<String>()
         val client = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
@@ -64,7 +66,7 @@ abstract class BrowserTest : AndroidEnvironmentTest() {
         }
         onMainThread {
             webViewClient = client
-            loadUrl(address.toString())
+            start()
         }
         return news
     }
