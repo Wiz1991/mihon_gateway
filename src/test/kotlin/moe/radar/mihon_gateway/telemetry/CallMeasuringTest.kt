@@ -30,11 +30,16 @@ class CallMeasuringTest : AndroidEnvironmentTest() {
     private fun statuses(): Map<String?, Long> =
         telemetry.countsOf("rpc.server.call.duration").mapKeys { (labels) -> labels["rpc.response.status_code"] }
 
+    private fun waitUntilMeasured() = waitUntil("the call has ended here too") { statuses().isNotEmpty() }
+
     @Test
     fun `a call is measured by its method and status, with the names its span has too`() = runBlocking<Unit> {
         val source = FakeSource()
 
-        RunningServer(gatewayWith(source)).use { it.calls.getPopularManga(requestTo(source)) }
+        RunningServer(gatewayWith(source)).use {
+            it.calls.getPopularManga(requestTo(source))
+            waitUntilMeasured()
+        }
 
         val expected =
             mapOf("rpc.system.name" to "grpc", "rpc.method" to POPULAR, "rpc.response.status_code" to "OK")
@@ -49,6 +54,7 @@ class CallMeasuringTest : AndroidEnvironmentTest() {
 
         RunningServer(gatewayWith(source)).use { server ->
             assertFailsWith<StatusException> { server.calls.getPopularManga(requestTo(source)) }
+            waitUntilMeasured()
         }
 
         val labels = telemetry.countsOf("rpc.server.call.duration").keys.single()
@@ -63,7 +69,7 @@ class CallMeasuringTest : AndroidEnvironmentTest() {
             assertFailsWith<StatusException> {
                 server.calls.withDeadlineAfter(300, MILLISECONDS).getPopularManga(requestTo(source))
             }
-            waitUntil("the call has ended here too") { statuses().isNotEmpty() }
+            waitUntilMeasured()
         }
 
         assertEquals(mapOf<String?, Long>("CANCELLED" to 1), statuses())
