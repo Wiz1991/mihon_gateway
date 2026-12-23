@@ -26,10 +26,15 @@ The port is `--port`, or else `GRPC_PORT`, or else 50051.
 |---|---|
 | Extensions | `ListExtensions`, `InstallExtension`, `UpdateExtension`, `UninstallExtension` |
 | Sources and their preferences | `ListSources`, `GetSourcePreferences`, `SetSourcePreference` |
-| Reading manga | `GetPopularManga`, `GetLatestManga`, `SearchManga`, `ReadManga`, `GetImage` |
+| Reading manga | `GetPopularManga`, `GetLatestManga`, `SearchManga`, `ReadManga` |
+| Reading chapters | `ListPages`, `GetImage` |
 | Cookies | `SetCookies`, `GetCookies`, `ClearCookies` |
 
 `ReadManga` always answers the chapters, in the site's order, each url once. With `details` it also answers everything about the manga. Without, `manga` holds only the `url` and `memo` to use from now on. Extensions for API 1.6 answer both parts from one request to the site when they can.
+
+`ListPages` answers the pages of a chapter in reading order. It takes the chapter's `url`, `name` and `memo` as `ReadManga` gave them. A chapter that only members can read can have no pages. The list is for reading now: many sites give their pictures an address that ends after minutes or hours.
+
+`GetImage` loads a cover or a page. For a page, send `image_url` as `url`, and `page_url`, both as `ListPages` gave them.
 
 `ListExtensions` still answers when the repository is down, with the last index it read and everything that is installed. `ListSources` leaves out a source that cannot say its own name or address, and logs why.
 
@@ -48,6 +53,22 @@ An empty field means that the extension did not say.
 | `Chapter.number`, `volume` | Text, because 6.1 and 6.10 are different chapters. The extension's own number, never one read from the name. |
 | `Chapter.locked` | It cannot be read yet, or only by paying. `opens_at` says when it opens, or opened, if the extension knows. |
 | `date_upload`, `opens_at` | Milliseconds since 1970. 0 means unknown. |
+| `Page.needs_gateway` | The picture has to come from `GetImage`. Without it, whoever reads can load `image_url` from the site. |
+| `Page.headers` | What has to be sent along then. Empty when `needs_gateway` is set. |
+| `Page.image_url` | Empty when the extension has to look it up first. `GetImage` does that. |
+
+### Which pictures need the gateway
+
+Some extensions put a picture together, decrypt it or draw words on it after it was loaded. They do not say so. So `ListPages` lets the extension handle an invented picture, with no way to the site, and looks at what it does. A picture can be loaded without us when all of this is true:
+
+- the extension has no `getImage` of its own
+- `image_url` is a whole address without a `#`. What stands behind it is never sent, so it is a note from the extension to itself.
+- the extension sends exactly one request, to `image_url`, without cookies of its own and without asking the site for anything else
+- it hands on the invented picture unread and unchanged
+
+Pages with the same host, file ending, query names and headers are tried once, because extensions limit their own pace.
+
+The user agent, cookies and whatever every client sets itself are not in `headers`. An extension that decides by a header of the site's answer cannot be found out this way. Whoever cannot show a picture it loaded should ask `GetImage` for it.
 
 ### Failures
 
@@ -57,7 +78,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 |---|---|
 | `SITE_RATE_LIMITED` | The site asked us to slow down. |
 | `SITE_BLOCKED` | The site refused us, or its protection stopped us. The gateway does not try to get around that. |
-| `SITE_NOT_FOUND` | The manga's own page is gone (404 or 410). |
+| `SITE_NOT_FOUND` | The page of the manga or the chapter is gone (404 or 410). |
 | `SITE_DOWN` | The site did not answer, or not in time, or answered with a server error. |
 | `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
 | `UNREADABLE` | The extension could not make sense of what the site sent, or could not run here, or stopped with words of its own. Also an image above 32 MB. |
@@ -101,7 +122,7 @@ In the folder `telemetry`, `Instruments` has all names. `CallTracing` measures a
 All durations are in seconds. Calls and requests also carry the labels that the conventions of OpenTelemetry ask for: `rpc.system.name`, `http.request.method` and `server.port`.
 
 - `source` is the key that moe_radar uses, such as `mangafire_en`.
-- `question` is `popular`, `latest`, `search`, `read` or `image`.
+- `question` is `popular`, `latest`, `search`, `read`, `pages` or `image`.
 - `outcome` is `ok`, a reason from the table of failures, `CANCELLED` when the caller stopped waiting, or `UNKNOWN` for a fault of the gateway.
 - A read that is refused because the same manga is already being read never becomes a question. Only `rpc.server.call.duration` shows it, as `ABORTED`.
 - `proxy` is `none` without one.
@@ -131,6 +152,7 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 |---|---|
 | `moe/radar/mihon_gateway` | `Main` starts everything, `Gateway` puts the parts together, `AndroidEnvironment` starts what extensions expect of Android |
 | `moe/radar/mihon_gateway/service` | The calls by subject, the translation to proto (`ToProto`) and of failures (`Errors`) |
+| `moe/radar/mihon_gateway/picture` | Which pictures can be loaded without us |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
 | `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, and which proxy a site goes through |
 | `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait to OkHttp's threads. |

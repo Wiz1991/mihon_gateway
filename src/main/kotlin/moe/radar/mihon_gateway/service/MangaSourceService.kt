@@ -9,6 +9,7 @@ import moe.radar.mihon_gateway.proto.GetPopularMangaRequest
 import moe.radar.mihon_gateway.proto.GetSourcePreferencesRequest
 import moe.radar.mihon_gateway.proto.InstallExtensionRequest
 import moe.radar.mihon_gateway.proto.ListExtensionsRequest
+import moe.radar.mihon_gateway.proto.ListPagesRequest
 import moe.radar.mihon_gateway.proto.ListSourcesRequest
 import moe.radar.mihon_gateway.proto.MangaSourceServiceGrpcKt.MangaSourceServiceCoroutineImplBase
 import moe.radar.mihon_gateway.proto.ReadMangaRequest
@@ -38,6 +39,7 @@ class MangaSourceService(
     override suspend fun getLatestManga(request: GetLatestMangaRequest) = manga.latest(request)
     override suspend fun searchManga(request: SearchMangaRequest) = manga.search(request)
     override suspend fun readManga(request: ReadMangaRequest) = manga.read(request)
+    override suspend fun listPages(request: ListPagesRequest) = pages.list(request)
     override suspend fun getImage(request: GetImageRequest) = pages.image(request)
 
     override suspend fun setCookies(request: SetCookiesRequest) = done { cookies.setCookies(request) }

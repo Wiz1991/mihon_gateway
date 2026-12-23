@@ -2,11 +2,13 @@ package moe.radar.mihon_gateway.service
 
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SChapter.ContentAccess
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import moe.radar.mihon_gateway.extension.InstalledExtension
+import moe.radar.mihon_gateway.picture.PlainPicture
 import moe.radar.mihon_gateway.proto.Chapter
 import moe.radar.mihon_gateway.proto.CookieData
 import moe.radar.mihon_gateway.proto.Extension
@@ -17,10 +19,12 @@ import moe.radar.mihon_gateway.proto.cookieData
 import moe.radar.mihon_gateway.proto.extension
 import moe.radar.mihon_gateway.proto.externalLink
 import moe.radar.mihon_gateway.proto.manga
+import moe.radar.mihon_gateway.proto.page
 import moe.radar.mihon_gateway.proto.source
 import okhttp3.Cookie
 import suwayomi.tachidesk.manga.impl.extension.github.OnlineExtension
 import kotlin.time.Instant
+import moe.radar.mihon_gateway.proto.Page as ProtoPage
 
 private const val HOW_EXTENSIONS_WRITE_NO_NUMBER = "nan"
 private val LOCALHOST_PLACEHOLDER = Regex("^https?://(localhost|127\\.0\\.0\\.1)(?=/)")
@@ -108,6 +112,13 @@ fun toProto(from: SChapter, source: CatalogueSource, now: Instant): Chapter = ch
     dateUpload = from.date_upload
     locked = access is ContentAccess.Locked || (access is ContentAccess.Scheduled && access.unlockAt > now)
     if (access is ContentAccess.Scheduled) opensAt = access.unlockAt.toEpochMilliseconds()
+}
+
+fun toProto(from: Page, plainPicture: PlainPicture?): ProtoPage = page {
+    imageUrl = plainPicture?.address ?: from.imageUrl.orEmpty()
+    pageUrl = from.url
+    headers.putAll(plainPicture?.headers.orEmpty())
+    needsGateway = plainPicture == null
 }
 
 fun toProto(from: Cookie): CookieData = cookieData {
