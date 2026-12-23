@@ -50,17 +50,10 @@ import java.io.File
 import java.util.concurrent.Executor
 import java.util.function.Consumer
 
-/**
- * Headless WebViewProvider implementation for server-side extensions.
- *
- * Layer 2: Handles evaluateJavascript via:
- *   - Fast path: regex match for localStorage.getItem/setItem → LocalStorageManager
- *   - Slow path: GraalVM Polyglot JS context with localStorage + JS interface bindings
- *
- * Layer 3 delegation: When loadUrl() is called with a real HTTP URL,
- * delegates to PlaywrightWebViewFallback for full browser rendering.
- */
-class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
+class HeadlessWebViewProvider(
+    private val webView: WebView,
+    private val createPage: (WebView, WebDocument) -> BrowserPage,
+) : WebViewProvider {
     private val logger = KotlinLogging.logger {}
     private val settings = KcefWebSettings()
     private var webViewClient: WebViewClient? = null
@@ -68,7 +61,7 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     private var currentOrigin: String = ""
     private var currentUrl: String = ""
     private val jsInterfaces = mutableMapOf<String, Any>()
-    private var playwrightFallback: Any? = null  // Lazy — only created if needed
+    private var page: BrowserPage? = null
 
     // Regex patterns for fast-path localStorage interception
     // Keys use non-greedy match within quotes; values match everything between outer quotes
@@ -107,25 +100,41 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     }
 
     override fun loadDataWithBaseURL(baseUrl: String?, data: String?, mimeType: String?, encoding: String?, historyUrl: String?) {
-        currentOrigin = if (!baseUrl.isNullOrEmpty()) LocalStorageManager.extractOrigin(baseUrl) else ""
-        currentUrl = baseUrl ?: ""
-        logger.debug { "loadDataWithBaseURL: origin=$currentOrigin" }
+        if (baseUrl?.startsWith("data:", ignoreCase = true) == true) return loadData(data, mimeType, encoding)
+        val url = baseUrl?.takeIf { it.isNotBlank() } ?: "about:blank"
+        if (data.isNullOrEmpty()) return openEmptyPage(url)
+        openPage(WebDocument(url, data, mimeType ?: "text/html"))
+    }
 
-        // Fire onPageFinished synchronously on the calling thread.
-        // Server-side extensions call evaluateJavascript inside this callback,
-        // so synchronous dispatch ensures the calling thread can proceed sequentially.
-        webViewClient?.onPageFinished(webView, currentUrl)
+    override fun loadData(data: String?, mimeType: String?, encoding: String?) {
+        if (data.isNullOrEmpty()) return openEmptyPage("about:blank")
+        val type = mimeType ?: "text/html"
+        val format = if (encoding.equals("base64", ignoreCase = true)) ";base64" else ""
+        openPage(WebDocument("data:$type$format,$data"))
     }
 
     override fun loadUrl(url: String) {
-        if (url.startsWith("http://") || url.startsWith("https://")) {
-            currentOrigin = LocalStorageManager.extractOrigin(url)
-            currentUrl = url
-            logger.info { "loadUrl: real HTTP URL detected, delegating to Playwright fallback: $url" }
-            delegateToPlaywright(url)
+        if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+            openPage(WebDocument(url))
         } else {
-            loadDataWithBaseURL(url, null, null, null, null)
+            openEmptyPage(url)
         }
+    }
+
+    private fun openPage(document: WebDocument) {
+        page?.close()
+        currentUrl = document.url
+        val next = createPage(webView, document)
+        page = next
+        next.load(webViewClient, jsInterfaces.toMap())
+    }
+
+    private fun openEmptyPage(url: String) {
+        page?.close()
+        page = null
+        currentUrl = url
+        currentOrigin = LocalStorageManager.extractOrigin(url)
+        webViewClient?.onPageFinished(webView, url)
     }
 
     override fun loadUrl(url: String, additionalHttpHeaders: Map<String, String>?) {
@@ -133,18 +142,10 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     }
 
     override fun evaluateJavaScript(script: String, resultCallback: ValueCallback<String>?) {
-        logger.debug { "evaluateJavascript: ${script.take(100)}..." }
-
-        // If Playwright fallback is active, delegate JS execution to it
-        playwrightFallback?.let { fallback ->
-            try {
-                val method = fallback.javaClass.getMethod("evaluateJavascript", String::class.java)
-                val result = method.invoke(fallback, script) as? String
-                resultCallback?.onReceiveValue(result ?: "null")
-                return
-            } catch (e: Exception) {
-                logger.error(e) { "Playwright evaluateJavascript failed, falling back to local" }
-            }
+        page?.let {
+            val result = it.evaluateJavascript(script)
+            resultCallback?.onReceiveValue(result ?: "null")
+            return
         }
 
         // Fast path: localStorage.getItem
@@ -178,7 +179,7 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
             val result = executeWithGraalVM(script)
             resultCallback?.onReceiveValue(result)
         } catch (e: Exception) {
-            logger.error(e) { "GraalVM JS execution failed for script: ${script.take(200)}" }
+            logger.error { "Local JavaScript failed: ${e.javaClass.simpleName}" }
             resultCallback?.onReceiveValue("null")
         }
     }
@@ -271,38 +272,10 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
         }
     }
 
-    private fun delegateToPlaywright(url: String) {
-        try {
-            // Dynamically load PlaywrightWebViewFallback to avoid hard dependency on playwright
-            val fallbackClass = Class.forName("moe.radar.mihon_gateway.browser.PlaywrightWebViewFallback")
-            val fallback = fallbackClass
-                .getConstructor(WebView::class.java, Map::class.java, WebViewClient::class.java, String::class.java)
-                .newInstance(webView, jsInterfaces, webViewClient, url)
-            playwrightFallback = fallback
-
-            // Invoke execute method
-            fallbackClass.getMethod("execute").invoke(fallback)
-        } catch (e: ClassNotFoundException) {
-            logger.warn { "Playwright not available — cannot load URL: $url" }
-            webViewClient?.onReceivedError(webView, WebViewClient.ERROR_UNSUPPORTED_SCHEME,
-                "Playwright not available for full browser rendering", url)
-        } catch (e: Exception) {
-            logger.error(e) { "Playwright fallback failed for URL: $url" }
-            webViewClient?.onReceivedError(webView, WebViewClient.ERROR_UNKNOWN,
-                "Playwright error: ${e.message}", url)
-        }
-    }
-
-    // ==================== Remaining WebViewProvider no-ops ====================
-
     override fun destroy() {
         jsInterfaces.clear()
-        playwrightFallback?.let {
-            try {
-                it.javaClass.getMethod("destroy").invoke(it)
-            } catch (_: Exception) {}
-        }
-        playwrightFallback = null
+        page?.close()
+        page = null
     }
 
     override fun stopLoading() {}
@@ -328,7 +301,7 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     override fun requestImageRef(msg: Message?) {}
     override fun getUrl(): String = currentUrl
     override fun getOriginalUrl(): String = currentUrl
-    override fun getTitle(): String = ""
+    override fun getTitle(): String = page?.title.orEmpty()
     override fun getFavicon(): Bitmap? = null
     override fun getTouchIconUrl(): String? = null
     override fun getProgress() = 100
@@ -388,9 +361,6 @@ class HeadlessWebViewProvider(private val webView: WebView) : WebViewProvider {
     override fun restorePicture(b: Bundle?, src: File?) = false
     override fun restoreState(inState: Bundle?): WebBackForwardList? = null
     override fun postUrl(url: String?, postData: ByteArray?) {}
-    override fun loadData(data: String?, mimeType: String?, encoding: String?) {
-        loadDataWithBaseURL(null, data, mimeType, encoding, null)
-    }
     override fun saveWebArchive(filename: String?) {}
     override fun saveWebArchive(basename: String?, autoname: Boolean, callback: ValueCallback<String>?) {}
     override fun notifyFindDialogDismissed() {}

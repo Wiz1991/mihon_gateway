@@ -1,5 +1,6 @@
 package moe.radar.mihon_gateway.browser
 
+import com.google.gson.Gson
 import com.microsoft.playwright.Page
 
 private val JAVASCRIPT_INTERFACE =
@@ -9,18 +10,23 @@ fun Page.letScriptsCall(target: Any, name: String) {
     val methods = target.javaClass.methods.filter { it.isAnnotationPresent(JAVASCRIPT_INTERFACE) }
     if (methods.isEmpty()) return
 
-    exposeBinding("__playwright_$name") { _, args ->
-        val method = methods.find { it.name == args[0] }
-            ?: throw IllegalArgumentException("No method '${args[0]}' on interface '$name'")
+    val binding = "__playwright_$name"
+    exposeBinding(binding) { _, args ->
+        val method = methods.find { it.name == args[0] && it.parameterCount == args.size - 1 }
+            ?: throw IllegalArgumentException("Unknown JavaScript interface method")
         val converted = args.drop(1).zip(method.parameterTypes, ::convertArg)
+        check(method.trySetAccessible())
         method.invoke(target, *converted.toTypedArray())
     }
 
-    val methodStubs = methods.joinToString(", ") { method ->
-        val params = method.parameters.indices.joinToString(", ") { "a$it" }
-        "${method.name}: async function($params) { return await __playwright_$name('${method.name}', $params); }"
+    val json = Gson()
+    val functions = methods.map { it.name }.distinct().joinToString(", ") { method ->
+        val key = json.toJson(method)
+        "[$key]: (...args) => window[${json.toJson(binding)}]($key, ...args)"
     }
-    addInitScript("window.$name = { $methodStubs };")
+    val script = "window[${json.toJson(name)}] = { $functions };"
+    addInitScript(script)
+    evaluate(script)
 }
 
 private fun convertArg(value: Any?, targetType: Class<*>): Any? {

@@ -49,7 +49,7 @@ class BrowserLifeTest : BrowserTest() {
     fun `a browser that nobody closes is closed after its longest life`() {
         val isOpen = CountDownLatch(1)
 
-        OwnBrowser(longestLife = 1.milliseconds).open(use = { isOpen.countDown() }, onFailure = { throw it })
+        OwnBrowser(longestLife = 1.milliseconds).open(use = { _, _ -> isOpen.countDown() }, onFailure = { throw it })
 
         assertTrue(isOpen.await(20, SECONDS))
         waitUntil("no browser is open") { openBrowsers().isEmpty() }

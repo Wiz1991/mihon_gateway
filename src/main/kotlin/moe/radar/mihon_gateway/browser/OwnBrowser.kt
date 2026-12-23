@@ -6,15 +6,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import moe.radar.mihon_gateway.network.ProxyServer
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+
+private const val EVENT_INTERVAL_MS = 50.0
 
 class OwnBrowser(
     private val longestLife: Duration = 5.minutes,
@@ -26,15 +29,21 @@ class OwnBrowser(
 
     val isClosed: Boolean get() = untilClosed.isCancelled
 
-    fun open(use: suspend (Page) -> Unit, onFailure: suspend (Exception) -> Unit) {
+    fun open(
+        use: suspend (Page, ProxyServer?) -> Unit,
+        onFailure: suspend (Exception) -> Unit,
+    ) {
         val life = CoroutineScope(onlyThreadThatMayUseIt + untilClosed).launch {
             try {
                 val proxy = chooseProxy()
                 withTimeoutOrNull(longestLife) {
                     Playwright.create().use { playwright ->
                         val page = playwright.chromium().openPage(proxy)
-                        page.givePasswordOnlyTo(proxy) { use(page) }
-                        awaitCancellation()
+                        use(page, proxy)
+                        while (isActive && !page.isClosed) {
+                            page.waitForTimeout(EVENT_INTERVAL_MS)
+                            yield()
+                        }
                     }
                 }
             } catch (failure: Exception) {

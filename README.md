@@ -181,7 +181,7 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 | `moe/radar/mihon_gateway/evasion` | Whether the code of an extension gets around checks of a site |
 | `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, which proxy a site goes through, and that no request goes into our own network |
 | `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait to OkHttp's threads. |
-| `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat's `HeadlessWebViewProvider` finds `PlaywrightWebViewFallback` and its methods by name. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
+| `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat uses the `BrowserPage` interface. Playwright keeps processing events after a page loads so delayed JavaScript calls can reach the extension. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
 | `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
 | `eu/kanade`, `suwayomi` | Code from Mihon and Suwayomi that extensions build on |
 
@@ -193,11 +193,13 @@ These files are ours, or changed by us:
 
 | File | Why |
 |---|---|
-| `HeadlessWebViewProvider`, `LocalStorageManager`, `AndroidCompatInitializer` | WebViews run in Playwright. Suwayomi brings a second browser, JCEF. Its classes for that are left out, and so is `org/chromium`, which needs them. |
+| `HeadlessWebViewProvider`, `BrowserPage`, `LocalStorageManager`, `AndroidCompatInitializer` | WebViews open HTTP, HTTPS and data URLs in Playwright. HTML supplied by an extension runs with its base address without fetching that address. Empty documents still use the local storage implementation. Suwayomi uses JCEF. Its browser classes and `org/chromium` are left out here. |
 | `KcefWebSettings` | Suwayomi's now claims to be an Android phone. |
 | `ShadowPausedMessageQueue` | In Suwayomi's, work that is posted while a thread falls asleep can be lost. `PostedWorkTest` guards it. |
 | `ApplicationRootDir` | `DATA_DIR` |
 | `Preference` | A preference without a default value |
+
+An extension may log a missing `org.chromium.support_lib_glue.SupportLibReflectionUtil`. [AndroidX WebKit](https://github.com/androidx/androidx/blob/androidx-main/webkit/webkit/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java) handles that case by reporting no extra features from the Android WebView package. The extension can still use the standard WebView calls above.
 
 ## Configuration
 
@@ -207,7 +209,7 @@ The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or i
 
 Extensions bring their own code, but use our libraries. So Kotlin, coroutines, serialization, OkHttp and jsoup in `build.gradle.kts` have to be at least as new as in [their build](https://github.com/keiyoushi/extensions-source/blob/main/gradle/libs.versions.toml). If one is too old, an extension fails with `NoSuchMethodError`.
 
-The Playwright version in the `Dockerfile` has to be the one in `build.gradle.kts`.
+The Docker build installs Chromium with the Playwright CLI from the gateway’s own Java libraries. Update Playwright in `build.gradle.kts`.
 
 ### Our own network
 
@@ -215,7 +217,7 @@ A site can list a picture at `http://192.168.1.1/`, or send us there. So the cli
 
 The proxies in the settings may be inside. A proxy looks up names itself, so the gateway looks them up as well before it asks. A name that only the proxy knows goes through.
 
-The headless browser does not open a page inside. But a page outside can still send it there, because Chromium makes its own connections. Only a rule in the network of the container closes that.
+The gateway checks the initial browser address and requests for resources from supplied documents. Chromium makes its own connections, including redirects. Keep the network firewall on the container to block access to the home network.
 
 ### Proxies
 
