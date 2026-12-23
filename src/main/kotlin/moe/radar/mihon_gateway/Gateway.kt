@@ -16,7 +16,9 @@ import moe.radar.mihon_gateway.service.CookieCalls
 import moe.radar.mihon_gateway.service.ExtensionCalls
 import moe.radar.mihon_gateway.service.MangaCalls
 import moe.radar.mihon_gateway.service.MangaSourceService
+import moe.radar.mihon_gateway.service.PageCalls
 import moe.radar.mihon_gateway.service.SourceCalls
+import moe.radar.mihon_gateway.service.SourcePlaces
 import moe.radar.mihon_gateway.telemetry.CallTracingInterceptor
 import moe.radar.mihon_gateway.telemetry.TraceInCoroutineInterceptor
 import java.io.File
@@ -28,10 +30,12 @@ private val LONGEST_WAIT_FOR_RUNNING_CALLS = Duration.ofSeconds(5)
 class Gateway(network: NetworkHelper, extensionsFolder: File, val index: ExtensionIndex = ExtensionIndex()) {
     val installed = InstalledExtensions()
     val installer = ExtensionInstaller(extensionsFolder, index, installed, ExtensionDownload(network.client))
+    private val places = SourcePlaces()
     val service = MangaSourceService(
         extensions = ExtensionCalls(index, installed, installer),
         sources = SourceCalls(index, installed, installer),
-        manga = MangaCalls(installed),
+        manga = MangaCalls(installed, places),
+        pages = PageCalls(installed, places),
         cookies = CookieCalls(network.cookieStore),
     )
     private val extensionsAreLoaded = SettableHealthChecker(false)
