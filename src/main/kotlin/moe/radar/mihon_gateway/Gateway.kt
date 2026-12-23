@@ -35,7 +35,7 @@ class Gateway(network: NetworkHelper, extensionsFolder: File, val index: Extensi
         extensions = ExtensionCalls(index, installed, installer),
         sources = SourceCalls(index, installed, installer),
         manga = MangaCalls(installed, places),
-        pages = PageCalls(installed, places),
+        pages = PageCalls(installed, places, network.client),
         cookies = CookieCalls(network.cookieStore),
     )
     private val extensionsAreLoaded = SettableHealthChecker(false)

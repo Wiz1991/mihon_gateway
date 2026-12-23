@@ -20,6 +20,7 @@ service MangaSourceService {
   rpc GetLatestManga(GetLatestMangaRequest) returns (GetLatestMangaResponse);
   rpc SearchManga(SearchMangaRequest) returns (SearchMangaResponse);
   rpc ReadManga(ReadMangaRequest) returns (ReadMangaResponse);
+  rpc ListPages(ListPagesRequest) returns (ListPagesResponse);
   rpc GetImage(GetImageRequest) returns (GetImageResponse);
 
   rpc SetCookies(SetCookiesRequest) returns (Empty);
@@ -235,6 +236,24 @@ message Chapter {
   bool locked = 11;
   int64 opens_at = 12;
   string language = 13;
+}
+
+message ListPagesRequest {
+  int64 source_id = 1;
+  string chapter_url = 2;
+  string chapter_name = 3;
+  string memo = 4;
+}
+
+message ListPagesResponse {
+  repeated Page pages = 1;
+}
+
+message Page {
+  string image_url = 1;
+  string page_url = 2;
+  map<string, string> headers = 3;
+  bool needs_gateway = 4;
 }
 
 message GetImageRequest {

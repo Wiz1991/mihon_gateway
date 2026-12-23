@@ -3,6 +3,7 @@ package moe.radar.mihon_gateway.test
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
@@ -23,6 +24,7 @@ open class FakeSource(
     private val filters: FilterList = FilterList(),
     private val list: suspend (page: Int) -> MangasPage = { MangasPage(emptyList(), false) },
     private val read: suspend (asked: SManga) -> SMangaUpdate = { SMangaUpdate(it, emptyList()) },
+    private val pages: suspend (asked: SChapter) -> List<Page> = { emptyList() },
 ) : HttpSource() {
     override val lang: String = "en"
 
@@ -53,6 +55,8 @@ open class FakeSource(
         detailsAskedFor += fetchDetails
         return read(manga)
     }
+
+    override suspend fun getPageList(chapter: SChapter) = pages(chapter)
 
     override fun getMangaUrl(manga: SManga) = baseUrl + manga.url
 

@@ -7,6 +7,7 @@ import io.opentelemetry.extension.kotlin.asContextElement
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.proto.GetLatestMangaResponse
 import moe.radar.mihon_gateway.proto.GetPopularMangaResponse
+import moe.radar.mihon_gateway.proto.ListPagesResponse
 import moe.radar.mihon_gateway.proto.ReadMangaResponse
 import moe.radar.mihon_gateway.proto.SearchMangaResponse
 import kotlin.time.Duration
@@ -52,5 +53,6 @@ private fun whatCameBack(answer: Any?): Map<String, Int> = when (answer) {
     is GetLatestMangaResponse -> mapOf("listings" to answer.mangaCount)
     is SearchMangaResponse -> mapOf("listings" to answer.mangaCount)
     is ReadMangaResponse -> mapOf("chapters" to answer.chaptersCount)
+    is ListPagesResponse -> mapOf("pages" to answer.pagesCount)
     else -> emptyMap()
 }

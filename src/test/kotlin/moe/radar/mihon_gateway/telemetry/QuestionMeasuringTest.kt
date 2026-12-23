@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -12,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import moe.radar.mihon_gateway.proto.getImageRequest
 import moe.radar.mihon_gateway.proto.getLatestMangaRequest
 import moe.radar.mihon_gateway.proto.getPopularMangaRequest
+import moe.radar.mihon_gateway.proto.listPagesRequest
 import moe.radar.mihon_gateway.proto.readMangaRequest
 import moe.radar.mihon_gateway.proto.searchMangaRequest
 import moe.radar.mihon_gateway.service.MangaSourceService
@@ -72,9 +74,11 @@ class QuestionMeasuringTest : AndroidEnvironmentTest() {
         service.searchManga(searchMangaRequest { sourceId = source.id; page = 1 })
         service.read(source)
         service.read(source)
+        service.listPages(listPagesRequest { sourceId = source.id })
         service.getImage(getImageRequest { sourceId = source.id; url = site.url("/cover").toString() })
 
-        val times = mapOf("popular" to 1L, "latest" to 1L, "search" to 1L, "read" to 2L, "image" to 1L)
+        val times =
+            mapOf("popular" to 1L, "latest" to 1L, "search" to 1L, "read" to 2L, "pages" to 1L, "image" to 1L)
         val expected = times.mapKeys { (question) ->
             mapOf("source" to "fake_site_en", "question" to question, "outcome" to "ok")
         }
@@ -140,6 +144,17 @@ class QuestionMeasuringTest : AndroidEnvironmentTest() {
         }.single()
 
         assertEquals(2, fieldsOf(onlyLine)["listings"])
+    }
+
+    @Test
+    fun `the line of a chapter says how many pages it has`() = runBlocking<Unit> {
+        val source = FakeSource(pages = { List(3) { number -> Page(number) } })
+
+        val onlyLine = eventsLoggedDuring {
+            gatewayWith(source).service.listPages(listPagesRequest { sourceId = source.id })
+        }.single()
+
+        assertEquals(3, fieldsOf(onlyLine)["pages"])
     }
 
     @Test
