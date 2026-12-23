@@ -240,6 +240,7 @@ message Chapter {
 message GetImageRequest {
   int64 source_id = 1;
   string url = 2;
+  string page_url = 3;
 }
 
 message GetImageResponse {
