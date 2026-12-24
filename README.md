@@ -30,6 +30,8 @@ The port is `--port`, or else `GRPC_PORT`, or else 50051.
 | Reading chapters | `ListPages`, `GetImage` |
 | Cookies | `SetCookies`, `GetCookies`, `ClearCookies` |
 
+Extensions keep what a site answered for a few minutes, usually ten. `GetLatestManga` asks the site every time, because it is asked for news.
+
 `ReadManga` always answers the chapters, in the site's order, each url once. With `details` it also answers everything about the manga. Without, `manga` holds only the `url` and `memo` to use from now on. Extensions for API 1.6 answer both parts from one request to the site when they can.
 
 `ListPages` answers the pages of a chapter in reading order. It takes the chapter's `url`, `name` and `memo` as `ReadManga` gave them. A chapter that only members can read can have no pages. The list is for reading now: many sites give their pictures an address that ends after minutes or hours.
@@ -179,8 +181,8 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 | `moe/radar/mihon_gateway/picture` | Which pictures can be loaded without us |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
 | `moe/radar/mihon_gateway/evasion` | Whether the code of an extension gets around checks of a site |
-| `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, which proxy a site goes through, and that no request goes into our own network |
-| `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait to OkHttp's threads. |
+| `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, when an answer has to be fresh, which proxy a site goes through, and that no request goes into our own network |
+| `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait, and that an answer has to be fresh, to OkHttp's threads. |
 | `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat uses the `BrowserPage` interface. Playwright keeps processing events after a page loads so delayed JavaScript calls can reach the extension. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
 | `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
 | `eu/kanade`, `suwayomi` | Code from Mihon and Suwayomi that extensions build on |
