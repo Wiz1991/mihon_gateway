@@ -3,7 +3,10 @@ package moe.radar.mihon_gateway.service
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SManga
+import io.opentelemetry.extension.kotlin.asContextElement
+import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.extension.InstalledExtensions
+import moe.radar.mihon_gateway.network.FreshAnswers
 import moe.radar.mihon_gateway.proto.GetLatestMangaRequest
 import moe.radar.mihon_gateway.proto.GetLatestMangaResponse
 import moe.radar.mihon_gateway.proto.GetPopularMangaRequest
@@ -37,7 +40,9 @@ class MangaCalls(private val installed: InstalledExtensions, private val places:
         val source = installed.requireSource(request.sourceId)
         if (!source.supportsLatest) throw refused("${source.name} has no list of latest updates")
         return places.askSourceUnlessBusy(source, "latest") {
-            val list = readList(request.page) { source.getLatestUpdates(request.page) }
+            val list = readList(request.page) {
+                withContext(FreshAnswers.asContextElement()) { source.getLatestUpdates(request.page) }
+            }
             getLatestMangaResponse {
                 manga += list.mangas.map { toProto(it, source) }
                 hasNextPage = list.hasNextPage

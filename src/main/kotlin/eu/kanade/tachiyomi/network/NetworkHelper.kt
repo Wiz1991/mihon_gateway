@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import moe.radar.mihon_gateway.config.NetworkConfigModule
+import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
 import moe.radar.mihon_gateway.network.OutsideOnly
 import moe.radar.mihon_gateway.network.ProxyForEachSite
 import moe.radar.mihon_gateway.network.ProxyRotation
@@ -98,6 +99,7 @@ class NetworkHelper(
 
             val tracing = SiteRequestTracing(proxies ?: NoProxies)
             builder.eventListenerFactory(tracing).addInterceptor(tracing)
+            builder.addInterceptor(FreshAnswersInterceptor())
             builder.addInterceptor(OfflineInterceptor())
             builder.addNetworkInterceptor(RequestedWaitInterceptor())
 
