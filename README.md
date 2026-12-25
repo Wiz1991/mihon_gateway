@@ -132,7 +132,7 @@ Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which me
 
 ## What it tells about itself
 
-It sends traces, metrics, warnings and errors to `OTEL_EXPORTER_OTLP_ENDPOINT`. The other standard `OTEL_*` variables work too. Without that address it sends nothing.
+It sends traces, metrics and the log to `OTEL_EXPORTER_OTLP_ENDPOINT`. Of the questions that went well it sends the line of every tenth, marked `sent: 1 of 10`, because there can be thousands an hour. The other standard `OTEL_*` variables work too. Without that address it sends nothing.
 
 In the folder `telemetry`, `Instruments` has all names. `CallTracing` measures a call to us, `QuestionMeasuring` a question to a source, and `SiteRequestMeasuring` a request to a site.
 
@@ -160,10 +160,10 @@ A request to a site lasts from choosing its proxy and looking up its address unt
 
 ### The log
 
-Every question writes one line. `siteMs` is the time in which at least one request was under way. The rest of `durationMs` went by without one: the extension's own rate limit, its work on the answers, the headless browser, or a queue, because OkHttp sends a host five requests at a time.
+Every question writes one line. A failed one is a warning with the reason and the stack trace. `siteMs` is the time in which at least one request was under way. The rest of `durationMs` went by without one: the extension's own rate limit, its work on the answers, the headless browser, or a queue, because OkHttp sends a host five requests at a time.
 
 ```json
-{"message":"read ok","source":"mangafire_en","question":"read","outcome":"ok","durationMs":20310,"requests":3,"siteMs":1240,"proxy":"none","chapters":57,"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}
+{"message":"read mangafire_en ok: 57 chapters, 20.3s","source":"mangafire_en","question":"read","outcome":"ok","durationMs":20310,"requests":3,"siteMs":1240,"proxy":"none","chapters":57,"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"}
 ```
 
 With `LOG_LEVEL=DEBUG` every single request to a site has a line too. No address in a log line or a trace has a query, because tokens live there.

@@ -17,6 +17,7 @@ import moe.radar.mihon_gateway.extension.wordsOf
 import moe.radar.mihon_gateway.network.ProxyDown
 import moe.radar.mihon_gateway.network.RefusedPage
 import moe.radar.mihon_gateway.network.RequestedWait
+import moe.radar.mihon_gateway.telemetry.reasonInWords
 import java.io.IOException
 import com.google.protobuf.Any as ProtoAny
 import com.google.rpc.Status as ProtoStatus
@@ -41,8 +42,13 @@ suspend fun <T> explainFailure(explain: (Throwable) -> StatusException, attempt:
     throw outOfMemory
 } catch (exceptionOrLinkageError: Throwable) {
     stopIfCallerIsGone()
-    val explained = proxyFailure(exceptionOrLinkageError) ?: explain(exceptionOrLinkageError)
-    logger.warn(exceptionOrLinkageError) { explained.message }
+    throw proxyFailure(exceptionOrLinkageError) ?: explain(exceptionOrLinkageError)
+}
+
+suspend fun <T> logFailure(attempt: suspend () -> T): T = try {
+    attempt()
+} catch (explained: StatusException) {
+    logger.warn(explained.cause) { reasonInWords(explained) }
     throw explained
 }
 

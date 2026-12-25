@@ -38,7 +38,7 @@ class ExtensionInstaller(
         }
         installed.all().forEach(::deleteOtherVersions)
         logger.info { "Loaded ${installed.all().size} extensions" }
-        installed.all().filter { it.evasions.isNotEmpty() }.forEach(::warnThatItGetsAroundChecks)
+        installed.all().filter { it.evasions.isNotEmpty() }.forEach(::noteThatItGetsAroundChecks)
     }
 
     suspend fun install(packageName: String, acceptCheckEvasion: Boolean = false) = withContext(Dispatchers.IO) {
@@ -114,7 +114,7 @@ class ExtensionInstaller(
         heldBack.remove(release.packageName)
         deleteOtherVersions(extension)
         logger.info { "Installed ${release.packageName} ${release.versionName}" }
-        if (extension.evasions.isNotEmpty()) warnThatItGetsAroundChecks(extension)
+        if (extension.evasions.isNotEmpty()) noteThatItGetsAroundChecks(extension)
     }
 
     private fun holdBack(release: ExtensionRelease, evasions: Set<CheckEvasion>): Nothing {
@@ -122,7 +122,7 @@ class ExtensionInstaller(
         throw HeldBack(release, evasions)
     }
 
-    private fun warnThatItGetsAroundChecks(running: InstalledExtension) = logger.warn {
+    private fun noteThatItGetsAroundChecks(running: InstalledExtension) = logger.info {
         val release = running.release
         "${release.packageName} ${release.versionName} runs and gets around checks of the site: ${wordsOf(running.evasions)}"
     }
