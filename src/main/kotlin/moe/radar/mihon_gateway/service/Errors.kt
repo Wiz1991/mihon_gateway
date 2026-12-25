@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import moe.radar.mihon_gateway.extension.HeldBack
 import moe.radar.mihon_gateway.extension.wordsOf
 import moe.radar.mihon_gateway.network.ProxyDown
+import moe.radar.mihon_gateway.network.RefusedPage
 import moe.radar.mihon_gateway.network.RequestedWait
 import java.io.IOException
 import com.google.protobuf.Any as ProtoAny
@@ -63,6 +64,7 @@ fun siteFailure(
     source: Source,
     reasonWhenGone: FailureReason,
     requestedWait: RequestedWait,
+    refusedPage: RefusedPage,
 ): StatusException {
     val causes = causesOf(failure)
     val blocked = causes.firstNotNullOfOrNull { it as? SiteBlockedException }
@@ -76,6 +78,7 @@ fun siteFailure(
     val metadata = buildMap {
         if (httpStatus != null) put("http_status", httpStatus.toString())
         requestedWait.seconds?.let { put("retry_after_seconds", it.toString()) }
+        putAll(refusedPage.describe(httpStatus))
     }
     return failedCall(reason, "${source.name}: ${firstMessage(causes)}", failure, metadata)
 }
