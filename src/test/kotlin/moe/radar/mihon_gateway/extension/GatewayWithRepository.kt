@@ -34,6 +34,9 @@ class GatewayWithRepository : AfterEachCallback {
         gateway.installer.install(release.packageName)
     }
 
+    fun rememberAsHeldBack(release: Release, reasons: String) =
+        File(folder, "held-back.properties").writeText("${release.packageName}=${release.versionCode} $reasons\n")
+
     fun onlySource(): CatalogueSource = gateway.installed.all().single().sourcesById.values.single()
 
     fun runningVersions(): List<String> = gateway.installed.all().map { it.release.versionName }

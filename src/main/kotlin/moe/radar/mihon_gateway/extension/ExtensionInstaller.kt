@@ -100,7 +100,8 @@ class ExtensionInstaller(
         requireEveryFileSigned(jar, offer.signingKey)
         requireBuiltFromSameRelease(jar, release)
         val evasions = findCheckEvasions(jar)
-        if (evasions.isNotEmpty() && !acceptCheckEvasion) holdBack(release, evasions)
+        val newEvasions = evasions - running?.evasions.orEmpty()
+        if (newEvasions.isNotEmpty() && !acceptCheckEvasion) holdBack(release, newEvasions)
         BytecodeEditor.fixAndroidClasses(jar.toPath())
 
         val extension = moveAndLoad(release, apk, jar, evasions)
