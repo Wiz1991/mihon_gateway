@@ -77,6 +77,11 @@ class ExtensionInstaller(
         installed.putOrReplace(load(extension.release, extension.jar, extension.evasions))
     }
 
+    fun newCopyOf(sourceId: Long): CatalogueSource? = whileFolderAndInstalledChange.withLock {
+        val extension = requireNotNull(installed.findBySource(sourceId)) { "Source $sourceId is not installed" }
+        load(extension.release, extension.jar, extension.evasions).sourcesById[sourceId]
+    }
+
     private fun loadIfNewer(jar: File) {
         val release = readRelease(apkOf(jar))
         if (isRunning(release.packageName, release.versionCode)) return

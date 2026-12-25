@@ -6,6 +6,7 @@ import moe.radar.mihon_gateway.proto.GetCookiesRequest
 import moe.radar.mihon_gateway.proto.GetImageRequest
 import moe.radar.mihon_gateway.proto.GetLatestMangaRequest
 import moe.radar.mihon_gateway.proto.GetPopularMangaRequest
+import moe.radar.mihon_gateway.proto.GetRequestLimitRequest
 import moe.radar.mihon_gateway.proto.GetSourcePreferencesRequest
 import moe.radar.mihon_gateway.proto.InstallExtensionRequest
 import moe.radar.mihon_gateway.proto.ListExtensionsRequest
@@ -34,6 +35,7 @@ class MangaSourceService(
     override suspend fun listSources(request: ListSourcesRequest) = sources.list()
     override suspend fun getSourcePreferences(request: GetSourcePreferencesRequest) = sources.preferences(request.sourceId)
     override suspend fun setSourcePreference(request: SetSourcePreferenceRequest) = sources.changePreference(request)
+    override suspend fun getRequestLimit(request: GetRequestLimitRequest) = sources.requestLimit(request.sourceId)
 
     override suspend fun getPopularManga(request: GetPopularMangaRequest) = manga.popular(request)
     override suspend fun getLatestManga(request: GetLatestMangaRequest) = manga.latest(request)

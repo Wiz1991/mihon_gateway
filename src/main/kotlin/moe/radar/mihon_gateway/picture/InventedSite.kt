@@ -24,14 +24,14 @@ class InventedSite : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         asked += chain.request()
-        return Response.Builder()
+        val withoutBody = Response.Builder()
             .request(chain.request())
             .protocol(Protocol.HTTP_1_1)
             .code(200)
             .message("OK")
             .header("Content-Type", JPEG.toString())
-            .body(picture)
             .build()
+        return withoutBody.newBuilder().networkResponse(withoutBody).body(picture).build()
     }
 
     fun arrivedUntouched(answer: Response): Boolean =
