@@ -47,26 +47,28 @@ class SourceCalls(
 
     suspend fun preferences(sourceId: Long): GetSourcePreferencesResponse {
         val source = requireConfigurable(sourceId)
-        return askSource(source, "preferences") { toProto(preferenceScreen(source)) }
+        return logFailure { askSource(source, "preferences") { toProto(preferenceScreen(source)) } }
     }
 
     suspend fun changePreference(request: SetSourcePreferenceRequest): GetSourcePreferencesResponse {
         val source = requireConfigurable(request.sourceId)
-        val screen = askSource(source, "preferences") { preferenceScreen(source) }
+        val screen = logFailure { askSource(source, "preferences") { preferenceScreen(source) } }
         val preference = screen.preferences.find { it.key == request.key }
             ?: throw refused("Source ${request.sourceId} has no preference '${request.key}'")
         val value = valueFor(preference, request)
 
-        explainFailure(::refusedBecauseOf) { changeAndRestart(source, preference, value) }
+        logFailure { explainFailure(::refusedBecauseOf) { changeAndRestart(source, preference, value) } }
         return preferences(request.sourceId)
     }
 
     suspend fun requestLimit(sourceId: Long): GetRequestLimitResponse {
         val source = installed.requireSource(sourceId)
-        return askSource(source, "limit") {
-            val unusedCopy = installer.newCopyOf(sourceId) as? HttpSource
-            getRequestLimitResponse {
-                requestsPerMinute = unusedCopy?.let { findRequestLimit(it, gatewaysClient) } ?: NO_LIMIT
+        return logFailure {
+            askSource(source, "limit") {
+                val unusedCopy = installer.newCopyOf(sourceId) as? HttpSource
+                getRequestLimitResponse {
+                    requestsPerMinute = unusedCopy?.let { findRequestLimit(it, gatewaysClient) } ?: NO_LIMIT
+                }
             }
         }
     }

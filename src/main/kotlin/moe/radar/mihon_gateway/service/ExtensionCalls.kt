@@ -28,15 +28,15 @@ class ExtensionCalls(
     }
 
     suspend fun install(request: InstallExtensionRequest) =
-        explainFailure(::refusedBecauseOf) { installer.install(request.pkgName, request.acceptCheckEvasion) }
+        logFailure { explainFailure(::refusedBecauseOf) { installer.install(request.pkgName, request.acceptCheckEvasion) } }
 
     suspend fun update(request: UpdateExtensionRequest) {
         installed.find(request.pkgName) ?: throw refused("${request.pkgName} is not installed")
-        explainFailure(::refusedBecauseOf) { installer.install(request.pkgName, request.acceptCheckEvasion) }
+        logFailure { explainFailure(::refusedBecauseOf) { installer.install(request.pkgName, request.acceptCheckEvasion) } }
     }
 
     suspend fun uninstall(request: UninstallExtensionRequest) {
-        val wasPresent = explainFailure(::refusedBecauseOf) { installer.uninstallIfPresent(request.pkgName) }
+        val wasPresent = logFailure { explainFailure(::refusedBecauseOf) { installer.uninstallIfPresent(request.pkgName) } }
         if (!wasPresent) throw refused("${request.pkgName} is not installed")
     }
 }
