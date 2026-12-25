@@ -132,7 +132,7 @@ Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which me
 
 ## What it tells about itself
 
-It sends traces and metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`. The other standard `OTEL_*` variables work too. Without that address it sends nothing.
+It sends traces, metrics, warnings and errors to `OTEL_EXPORTER_OTLP_ENDPOINT`. The other standard `OTEL_*` variables work too. Without that address it sends nothing.
 
 In the folder `telemetry`, `Instruments` has all names. `CallTracing` measures a call to us, `QuestionMeasuring` a question to a source, and `SiteRequestMeasuring` a request to a site.
 

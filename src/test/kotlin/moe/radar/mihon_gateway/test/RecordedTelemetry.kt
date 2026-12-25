@@ -5,11 +5,15 @@ import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator
 import io.opentelemetry.context.propagation.ContextPropagators
 import io.opentelemetry.sdk.OpenTelemetrySdk
+import io.opentelemetry.sdk.logs.SdkLoggerProvider
+import io.opentelemetry.sdk.logs.data.LogRecordData
+import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor
 import io.opentelemetry.sdk.metrics.SdkMeterProvider
 import io.opentelemetry.sdk.metrics.data.HistogramPointData
 import io.opentelemetry.sdk.metrics.data.LongPointData
 import io.opentelemetry.sdk.metrics.data.MetricData
 import io.opentelemetry.sdk.metrics.data.PointData
+import io.opentelemetry.sdk.testing.exporter.InMemoryLogRecordExporter
 import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
 import io.opentelemetry.sdk.trace.SdkTracerProvider
@@ -25,8 +29,10 @@ typealias Labels = Map<String, String>
 class RecordedTelemetry : BeforeEachCallback, AfterEachCallback {
     private val spanExporter = InMemorySpanExporter.create()
     private val metricReader = InMemoryMetricReader.create()
+    private val logExporter = InMemoryLogRecordExporter.create()
 
     val spans: List<SpanData> get() = spanExporter.finishedSpanItems
+    val logs: List<LogRecordData> get() = logExporter.finishedLogRecordItems
     val metrics: Collection<MetricData> get() = metricReader.collectAllMetrics()
 
     fun span(name: String): SpanData = spans.single { it.name.startsWith(name) }
@@ -47,6 +53,9 @@ class RecordedTelemetry : BeforeEachCallback, AfterEachCallback {
                 SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(spanExporter)).build(),
             )
             .setMeterProvider(SdkMeterProvider.builder().registerMetricReader(metricReader).build())
+            .setLoggerProvider(
+                SdkLoggerProvider.builder().addLogRecordProcessor(SimpleLogRecordProcessor.create(logExporter)).build(),
+            )
             .setPropagators(ContextPropagators.create(W3CTraceContextPropagator.getInstance()))
             .build(),
     )

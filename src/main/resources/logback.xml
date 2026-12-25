@@ -25,6 +25,12 @@
         </encoder>
     </appender>
 
+    <appender name="COLLECTOR" class="moe.radar.mihon_gateway.telemetry.LogSending">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>WARN</level>
+        </filter>
+    </appender>
+
     <logger name="io.grpc.netty" level="WARN"/>
     <logger name="io.netty" level="WARN"/>
     <logger name="com.linecorp.armeria" level="INFO"/>
@@ -34,5 +40,6 @@
 
     <root level="INFO">
         <appender-ref ref="STDOUT"/>
+        <appender-ref ref="COLLECTOR"/>
     </root>
 </configuration>
