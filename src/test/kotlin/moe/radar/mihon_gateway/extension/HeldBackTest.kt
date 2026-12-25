@@ -117,15 +117,40 @@ class HeldBackTest : AndroidEnvironmentTest() {
     }
 
     @Test
-    fun `what a person accepted once is asked again for the next version`() = runBlocking<Unit> {
+    fun `an update that gets around no more checks than the installed version is installed`() = runBlocking<Unit> {
         offer(TRITINIA, RendersTurnstileItself::class)
         install(accept = true)
         offer(NEWER_TRITINIA, RendersTurnstileItself::class)
 
-        assertEquals("HELD_BACK", failureOf { update() }.reason)
-        update(accept = true)
+        update()
 
         assertEquals(listOf("1.6.59"), setup.runningVersions())
+        assertEquals(listOf("turnstile"), listed().checkEvasionsList)
+    }
+
+    @Test
+    fun `an update that gets around one more check is held back, only for that one`() = runBlocking<Unit> {
+        offer(TRITINIA, RendersTurnstileItself::class)
+        install(accept = true)
+        offer(NEWER_TRITINIA, RendersTurnstileItself::class, FetchesShieldCookie::class)
+
+        assertEquals("ignored_refusal", failureOf { update() }.metadata["held_back_reasons"])
+
+        assertEquals(listOf("1.6.58"), setup.runningVersions())
+        assertEquals(listOf("ignored_refusal"), listed().heldBackReasonsList)
+    }
+
+    @Test
+    fun `an update that an older gateway held back for nothing new is offered again`() = runBlocking<Unit> {
+        offer(TRITINIA, RendersTurnstileItself::class)
+        install(accept = true)
+        offer(NEWER_TRITINIA, RendersTurnstileItself::class)
+        setup.rememberAsHeldBack(NEWER_TRITINIA, "turnstile")
+
+        setup.restart()
+
+        assertEquals(emptyList<String>(), listed().heldBackReasonsList)
+        assertTrue(listed().hasUpdate)
     }
 
     @Test

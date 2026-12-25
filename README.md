@@ -55,7 +55,7 @@ An empty field means that the extension did not say.
 | `Chapter.number`, `volume` | Text, because 6.1 and 6.10 are different chapters. The extension's own number, never one read from the name. |
 | `Chapter.locked` | It cannot be read yet, or only by paying. `opens_at` says when it opens, or opened, if the extension knows. |
 | `date_upload`, `opens_at` | Milliseconds since 1970. 0 means unknown. |
-| `Extension.held_back_reasons` | Why the offered version is not installed: it gets around checks of the site. Empty when it does not, or when nobody has tried to install it yet. `has_update` stays set. |
+| `Extension.held_back_reasons` | Why the offered version is not installed: it gets around checks of the site that the installed version does not. Empty when there are none, or when nobody has tried to install it yet. `has_update` stays set. |
 | `Extension.check_evasions` | The checks that the installed version gets around |
 | `Page.needs_gateway` | The picture has to come from `GetImage`. Without it, whoever reads can load `image_url` from the site. |
 | `Page.headers` | What has to be sent along then. Empty when `needs_gateway` is set. |
@@ -87,7 +87,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 | `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
 | `UNREADABLE` | The extension could not make sense of what the site sent, or could not run here, or stopped with words of its own. Also an image above 32 MB. |
 | `REFUSED` | We cannot do this: extension not installed or not safe to install, source unknown, preference or cookie not accepted. The message says why, and nothing was changed. |
-| `HELD_BACK` | The offered version of the extension gets around checks of the site, so it was not installed. The metadata `held_back_reasons` says which, separated by commas. |
+| `HELD_BACK` | The offered version of the extension gets around more checks of the site than the installed one, so it was not installed. The metadata `held_back_reasons` says which, separated by commas. |
 | `BUSY` | This manga is already being read, or the source already answers 20 calls. |
 
 Its metadata has `http_status`, when the site sent one, and `retry_after_seconds`, when the site said how long to wait, at most a day. A site behind Cloudflare that is simply down is `SITE_BLOCKED` with the status 503.
@@ -105,7 +105,7 @@ They come from the [Keiyoushi](https://github.com/keiyoushi/extensions) reposito
 
 ### Versions that get around a check
 
-A site may refuse us, with a 403, a captcha or a browser check, and the gateway accepts that. Some extensions do not. So `InstallExtension` and `UpdateExtension` read the code of a JAR before they run any of it. When it gets around such a check, they fail with `HELD_BACK`, and the installed version goes on running. `ListExtensions` says why, also after a restart, because `held-back.properties` beside the extensions keeps it.
+A site may refuse us, with a 403, a captcha or a browser check, and the gateway accepts that. Some extensions do not. So `InstallExtension` and `UpdateExtension` read the code of a JAR before they run any of it. When it gets around a check that the installed version does not get around, they fail with `HELD_BACK`, and the installed version goes on running. An update that gets around nothing new is installed: holding it back would only keep older code that does the same. `ListExtensions` says why, also after a restart, because `held-back.properties` beside the extensions keeps it.
 
 | Reason | What the code does |
 |---|---|
@@ -114,7 +114,7 @@ A site may refuse us, with a 403, a captcha or a browser check, and the gateway 
 | `browser_check` | It answers a check such as Anubis, DDoS-Guard or WebShield, proves its work, makes up the cookie of a passed check, or lets a hidden browser pass and then asks again. |
 | `ignored_refusal` | After a 403 it sends the same request again, or the request with another user agent. |
 
-With `accept_check_evasion` a person can want one version all the same. The next version is held back again, so whoever remembers the decision has to send it each time. A version that was installed before goes on running and has its reasons in `check_evasions`.
+With `accept_check_evasion` a person can want one version all the same. From then on its reasons count as those of the installed version, so the next version is only held back for a new one. What the installed version gets around is in `check_evasions`.
 
 The code is only read, and names in it are shortened by the build. What counts is therefore the text in it and the order in which an interceptor sends its requests. That has limits:
 

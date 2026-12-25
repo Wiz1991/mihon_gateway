@@ -19,7 +19,9 @@ class ExtensionCalls(
     suspend fun list(): ListExtensionsResponse {
         index.refreshUnlessItJustFailed()
         val offered = index.offers.map { offer ->
-            toProto(offer, installed.find(offer.pkgName), heldBack.evasionsOf(offer.pkgName, offer.versionCode))
+            val running = installed.find(offer.pkgName)
+            val newEvasions = heldBack.evasionsOf(offer.pkgName, offer.versionCode) - running?.evasions.orEmpty()
+            toProto(offer, running, newEvasions)
         }
         val notOffered = installed.all().filter { index.find(it.release.packageName) == null }.map(::notOfferedToProto)
         return listExtensionsResponse { extensions += offered + notOffered }
