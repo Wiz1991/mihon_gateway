@@ -6,27 +6,34 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.sourcePreferences
 import io.github.oshai.kotlinlogging.KotlinLogging
 import moe.radar.mihon_gateway.extension.ExtensionIndex
 import moe.radar.mihon_gateway.extension.ExtensionInstaller
 import moe.radar.mihon_gateway.extension.InstalledExtension
 import moe.radar.mihon_gateway.extension.InstalledExtensions
+import moe.radar.mihon_gateway.proto.GetRequestLimitResponse
 import moe.radar.mihon_gateway.proto.GetSourcePreferencesResponse
 import moe.radar.mihon_gateway.proto.ListSourcesResponse
 import moe.radar.mihon_gateway.proto.SetSourcePreferenceRequest
 import moe.radar.mihon_gateway.proto.SetSourcePreferenceRequest.ValueCase
 import moe.radar.mihon_gateway.proto.Source
+import moe.radar.mihon_gateway.proto.getRequestLimitResponse
 import moe.radar.mihon_gateway.proto.listSourcesResponse
+import okhttp3.OkHttpClient
 import xyz.nulldev.androidcompat.androidimpl.CustomContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+private const val NO_LIMIT = 0
+
 class SourceCalls(
     private val index: ExtensionIndex,
     private val installed: InstalledExtensions,
     private val installer: ExtensionInstaller,
+    private val gatewaysClient: OkHttpClient,
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -52,6 +59,16 @@ class SourceCalls(
 
         explainFailure(::refusedBecauseOf) { changeAndRestart(source, preference, value) }
         return preferences(request.sourceId)
+    }
+
+    suspend fun requestLimit(sourceId: Long): GetRequestLimitResponse {
+        val source = installed.requireSource(sourceId)
+        return askSource(source, "limit") {
+            val unusedCopy = installer.newCopyOf(sourceId) as? HttpSource
+            getRequestLimitResponse {
+                requestsPerMinute = unusedCopy?.let { findRequestLimit(it, gatewaysClient) } ?: NO_LIMIT
+            }
+        }
     }
 
     private fun changeAndRestart(source: ConfigurableSource, preference: Preference, value: Any) =

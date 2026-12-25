@@ -15,6 +15,7 @@ service MangaSourceService {
   rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
   rpc GetSourcePreferences(GetSourcePreferencesRequest) returns (GetSourcePreferencesResponse);
   rpc SetSourcePreference(SetSourcePreferenceRequest) returns (GetSourcePreferencesResponse);
+  rpc GetRequestLimit(GetRequestLimitRequest) returns (GetRequestLimitResponse);
 
   rpc GetPopularManga(GetPopularMangaRequest) returns (GetPopularMangaResponse);
   rpc GetLatestManga(GetLatestMangaRequest) returns (GetLatestMangaResponse);
@@ -84,6 +85,14 @@ message ListSourcesRequest {}
 
 message ListSourcesResponse {
   repeated Source sources = 1;
+}
+
+message GetRequestLimitRequest {
+  int64 source_id = 1;
+}
+
+message GetRequestLimitResponse {
+  int32 requests_per_minute = 1;
 }
 
 message GetSourcePreferencesRequest {
