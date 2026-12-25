@@ -73,6 +73,27 @@ class SiteAnswersTest : AndroidEnvironmentTest() {
     }
 
     @Test
+    fun `the page with which a site refused us is passed on, without internet addresses`() = runBlocking<Unit> {
+        val page = "<title>Just a moment...</title><script>let a</script><p>Enable cookies.</p><p>Your IP: 203.0.113.7</p>"
+        val refusal = MockResponse().setResponseCode(403).setHeader("Content-Type", "text/html").setBody(page)
+
+        for (server in listOf("cloudflare", "nginx")) {
+            val failure = failureAfter(refusal.clone().setHeader("Server", server))
+
+            assertEquals("SITE_BLOCKED", failure.reason, server)
+            assertEquals("Just a moment...", failure.metadata["page_title"], server)
+            assertEquals("Enable cookies. Your IP: …", failure.metadata["page_text"], server)
+        }
+    }
+
+    @Test
+    fun `a picture instead of a page has no title and no text`() = runBlocking<Unit> {
+        val refusal = MockResponse().setResponseCode(403).setHeader("Content-Type", "image/png").setBody("PNG")
+
+        assertEquals(mapOf("http_status" to "403"), failureAfter(refusal).metadata)
+    }
+
+    @Test
     fun `what the extension's own interceptor throws is not blamed on the site`() = runBlocking<Unit> {
         val thrown = listOf(
             NullPointerException(),

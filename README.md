@@ -92,7 +92,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 | `HELD_BACK` | The offered version of the extension gets around more checks of the site than the installed one, so it was not installed. The metadata `held_back_reasons` says which, separated by commas. |
 | `BUSY` | This manga is already being read, or the source already answers 20 calls. |
 
-Its metadata has `http_status`, when the site sent one, and `retry_after_seconds`, when the site said how long to wait, at most a day. A site behind Cloudflare that is simply down is `SITE_BLOCKED` with the status 503.
+Its metadata has `http_status`, when the site sent one, and `retry_after_seconds`, when the site said how long to wait, at most a day. When the site refused with a page, `page_title` and `page_text` have its title and the first 1,000 characters of its text, without internet addresses. A site behind Cloudflare that is simply down is `SITE_BLOCKED` with the status 503.
 
 Any other status is a fault of the gateway itself.
 
