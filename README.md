@@ -25,7 +25,7 @@ The port is `--port`, or else `GRPC_PORT`, or else 50051.
 | Subject | Calls |
 |---|---|
 | Extensions | `ListExtensions`, `InstallExtension`, `UpdateExtension`, `UninstallExtension` |
-| Sources and their preferences | `ListSources`, `GetSourcePreferences`, `SetSourcePreference` |
+| Sources and their preferences | `ListSources`, `GetSourcePreferences`, `SetSourcePreference`, `GetRequestLimit` |
 | Reading manga | `GetPopularManga`, `GetLatestManga`, `SearchManga`, `ReadManga` |
 | Reading chapters | `ListPages`, `GetImage` |
 | Cookies | `SetCookies`, `GetCookies`, `ClearCookies` |
@@ -39,6 +39,8 @@ Extensions keep what a site answered for a few minutes, usually ten. `GetLatestM
 `GetImage` loads a cover or a page. For a page, send `image_url` as `url`, and `page_url`, both as `ListPages` gave them.
 
 `ListExtensions` still answers when the repository is down, with the last index it read and everything that is installed. `ListSources` leaves out a source that cannot say its own name or address, and logs why.
+
+`GetRequestLimit` answers how many requests a minute an extension allows itself. Extensions do not say it, so an unused copy of the extension sends invented requests, with no way to the site, and we watch when it starts to wait. The answer can be a little too low, and takes as long as the extension's own pause. 0 means that it never waited, or that it could not be tried.
 
 ### Fields that need a word
 
