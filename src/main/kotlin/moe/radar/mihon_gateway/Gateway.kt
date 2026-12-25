@@ -35,7 +35,7 @@ class Gateway(network: NetworkHelper, extensionsFolder: File, val index: Extensi
     private val places = SourcePlaces()
     val service = MangaSourceService(
         extensions = ExtensionCalls(index, installed, installer, heldBack),
-        sources = SourceCalls(index, installed, installer),
+        sources = SourceCalls(index, installed, installer, network.client),
         manga = MangaCalls(installed, places),
         pages = PageCalls(installed, places, network.client),
         cookies = CookieCalls(network.cookieStore),
