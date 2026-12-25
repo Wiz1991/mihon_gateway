@@ -23,6 +23,7 @@ import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
 import moe.radar.mihon_gateway.network.OutsideOnly
 import moe.radar.mihon_gateway.network.ProxyForEachSite
 import moe.radar.mihon_gateway.network.ProxyRotation
+import moe.radar.mihon_gateway.network.RefusedPageInterceptor
 import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
 import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
 import moe.radar.mihon_gateway.network.sendThrough
@@ -106,6 +107,7 @@ class NetworkHelper(
             builder.addInterceptor(
                 CloudflareInterceptor(setUserAgent = { userAgent.value = it }),
             )
+            builder.addInterceptor(RefusedPageInterceptor())
 
             if (proxies == null) builder.socketFactory(outsideOnly) else builder.sendThrough(proxies)
 

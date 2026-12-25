@@ -3,10 +3,12 @@ package moe.radar.mihon_gateway.service
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import io.opentelemetry.api.common.Attributes
+import io.opentelemetry.context.Context
 import io.opentelemetry.extension.kotlin.asContextElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.extension.InstalledExtensions
+import moe.radar.mihon_gateway.network.RefusedPage
 import moe.radar.mihon_gateway.network.RequestedWait
 import moe.radar.mihon_gateway.telemetry.withSpan
 
@@ -22,13 +24,14 @@ suspend fun <T> askSource(
     ask: suspend () -> T,
 ): T {
     val requestedWait = RequestedWait()
+    val refusedPage = RefusedPage()
     return withSpan(
         name = "source.$question",
         attributes = Attributes.builder().put("source.id", source.id).put("source.name", source.name).build(),
         logFields = mapOf("sourceId" to source.id.toString(), "sourceName" to source.name),
     ) {
-        explainFailure(explain = { siteFailure(it, source, reasonWhenGone, requestedWait) }) {
-            withContext(threadsThatExtensionsMayBlock + requestedWait.asContextElement()) { ask() }
+        explainFailure(explain = { siteFailure(it, source, reasonWhenGone, requestedWait, refusedPage) }) {
+            withContext(threadsThatExtensionsMayBlock + Context.current().with(requestedWait).with(refusedPage).asContextElement()) { ask() }
         }
     }
 }
