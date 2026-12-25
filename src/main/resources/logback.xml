@@ -27,7 +27,7 @@
 
     <appender name="COLLECTOR" class="moe.radar.mihon_gateway.telemetry.LogSending">
         <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
-            <level>WARN</level>
+            <level>INFO</level>
         </filter>
     </appender>
 
@@ -35,6 +35,11 @@
     <logger name="io.netty" level="WARN"/>
     <logger name="com.linecorp.armeria" level="INFO"/>
     <logger name="org.eclipse.jetty" level="WARN"/>
+
+    <!-- What extensions say about Android stays at home. Their failures come with the question. -->
+    <logger name="android.util.Log" additivity="false">
+        <appender-ref ref="STDOUT"/>
+    </logger>
 
     <logger name="moe.radar" level="${LOG_LEVEL:-INFO}"/>
 

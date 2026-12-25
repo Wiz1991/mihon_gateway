@@ -1,5 +1,6 @@
 package moe.radar.mihon_gateway.telemetry
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -136,6 +137,18 @@ class QuestionMeasuringTest : AndroidEnvironmentTest() {
     }
 
     @Test
+    fun `a failed question is one warning that says what went wrong`() = runBlocking<Unit> {
+        val source = FakeSource(name = "Fake Site", read = { error("No title on the page") })
+
+        val onlyLine = eventsLoggedDuring { runCatching { gatewayWith(source).service.read(source) } }.single()
+
+        assertEquals(Level.WARN, onlyLine.level)
+        assertEquals("read fake_site_en failed: Fake Site: No title on the page", onlyLine.formattedMessage)
+        assertEquals("java.lang.IllegalStateException", onlyLine.throwableProxy.className)
+        assertEquals("UNREADABLE", fieldsOf(onlyLine)["outcome"])
+    }
+
+    @Test
     fun `the line of a list says how many listings came back`() = runBlocking<Unit> {
         val source = FakeSource(list = { MangasPage(listOf(manga("/a"), manga("/b")), hasNextPage = false) })
 
@@ -144,6 +157,7 @@ class QuestionMeasuringTest : AndroidEnvironmentTest() {
         }.single()
 
         assertEquals(2, fieldsOf(onlyLine)["listings"])
+        assertContains(onlyLine.formattedMessage, Regex("""^popular \S+ ok: 2 listings, \d+\.\ds$"""))
     }
 
     @Test
