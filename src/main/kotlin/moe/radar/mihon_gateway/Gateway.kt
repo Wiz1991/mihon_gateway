@@ -11,7 +11,6 @@ import io.grpc.protobuf.services.ProtoReflectionServiceV1
 import moe.radar.mihon_gateway.extension.ExtensionDownload
 import moe.radar.mihon_gateway.extension.ExtensionIndex
 import moe.radar.mihon_gateway.extension.ExtensionInstaller
-import moe.radar.mihon_gateway.extension.HeldBackReleases
 import moe.radar.mihon_gateway.extension.InstalledExtensions
 import moe.radar.mihon_gateway.service.CookieCalls
 import moe.radar.mihon_gateway.service.ExtensionCalls
@@ -30,11 +29,10 @@ private val LONGEST_WAIT_FOR_RUNNING_CALLS = Duration.ofSeconds(5)
 
 class Gateway(network: NetworkHelper, extensionsFolder: File, val index: ExtensionIndex = ExtensionIndex()) {
     val installed = InstalledExtensions()
-    private val heldBack = HeldBackReleases(extensionsFolder)
-    val installer = ExtensionInstaller(extensionsFolder, index, installed, ExtensionDownload(network.client), heldBack)
+    val installer = ExtensionInstaller(extensionsFolder, index, installed, ExtensionDownload(network.client))
     private val places = SourcePlaces()
     val service = MangaSourceService(
-        extensions = ExtensionCalls(index, installed, installer, heldBack),
+        extensions = ExtensionCalls(index, installed, installer),
         sources = SourceCalls(index, installed, installer, network.client),
         manga = MangaCalls(installed, places),
         pages = PageCalls(installed, places, network.client),
