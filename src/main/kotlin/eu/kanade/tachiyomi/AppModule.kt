@@ -10,17 +10,20 @@ package eu.kanade.tachiyomi
 import android.app.Application
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import moe.radar.mihon_gateway.network.OutsideOnly
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-fun createAppModule(app: Application, outsideOnly: OutsideOnly): Module {
+fun createAppModule(app: Application, outsideOnly: OutsideOnly, longestWaitForABrowserCheck: Duration = 30.seconds): Module {
     return module {
         single { app }
 
-        single { NetworkHelper(app, outsideOnly) }
+        single { NetworkHelper(app, outsideOnly, longestWaitForABrowserCheck) }
 
         single { JavaScriptEngine(app) }
 

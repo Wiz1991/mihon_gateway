@@ -11,13 +11,9 @@ import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import moe.radar.mihon_gateway.browser.BrowserCheck
 import moe.radar.mihon_gateway.config.NetworkConfigModule
 import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
 import moe.radar.mihon_gateway.network.OutsideOnly
@@ -38,10 +34,13 @@ import java.net.CookieManager
 import java.net.CookiePolicy
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class NetworkHelper(
     context: Context,
     val outsideOnly: OutsideOnly = OutsideOnly(),
+    longestWaitForABrowserCheck: Duration = 30.seconds,
 ) {
     //    private val preferences: PreferencesHelper by injectLazy()
 
@@ -61,6 +60,14 @@ class NetworkHelper(
 
     val proxies: ProxyForEachSite? = proxiesFrom(GlobalConfigManager.module<NetworkConfigModule>(), outsideOnly)
 
+    private val browserCheck = BrowserCheck(
+        cookieStore = cookieStore,
+        outsideOnly = outsideOnly,
+        chooseProxy = { host -> proxies?.firstThatAnswers(host) },
+        longestWait = longestWaitForABrowserCheck,
+    )
+    private val passBrowserChecks = GlobalConfigManager.module<NetworkConfigModule>().passBrowserChecks
+
     private val userAgent =
         MutableStateFlow(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
@@ -69,16 +76,6 @@ class NetworkHelper(
     val userAgentFlow = userAgent.asStateFlow()
 
     fun defaultUserAgentProvider(): String = userAgent.value
-
-    init {
-        @OptIn(DelicateCoroutinesApi::class)
-        userAgent
-            .drop(1)
-            .onEach {
-                // User agent changed - sources may need to be reloaded
-                // In stateless service, client manages this
-            }.launchIn(GlobalScope)
-    }
 
     private val baseClientBuilder: OkHttpClient.Builder
         get() {
@@ -104,9 +101,12 @@ class NetworkHelper(
             builder.addInterceptor(OfflineInterceptor())
             builder.addNetworkInterceptor(RequestedWaitInterceptor())
 
-            builder.addInterceptor(
-                CloudflareInterceptor(setUserAgent = { userAgent.value = it }),
+            val protection = CloudflareInterceptor(
+                userAgent = ::defaultUserAgentProvider,
+                passBrowserCheck = if (passBrowserChecks) browserCheck::pass else { _, _ -> false },
             )
+            builder.addInterceptor(protection)
+            builder.addNetworkInterceptor(protection.networkInterceptor)
             builder.addInterceptor(RefusedPageInterceptor())
 
             if (proxies == null) builder.socketFactory(outsideOnly) else builder.sendThrough(proxies)

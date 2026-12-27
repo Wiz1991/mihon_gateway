@@ -49,9 +49,10 @@ class RefusedPage : ImplicitContextKeyed {
 }
 
 class RefusedPageInterceptor : Interceptor {
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val response = chain.proceed(chain.request())
-        if (!response.isSuccessful) Context.current().get(PAGE_OF_THIS_CALL)?.note(response)
-        return response
-    }
+    override fun intercept(chain: Interceptor.Chain): Response = chain.proceed(chain.request()).also(::noteIfRefused)
+}
+
+// An answer that is thrown away before it reaches RefusedPageInterceptor, such as a challenge that CloudflareInterceptor closes.
+fun noteIfRefused(answer: Response) {
+    if (!answer.isSuccessful) Context.current().get(PAGE_OF_THIS_CALL)?.note(answer)
 }

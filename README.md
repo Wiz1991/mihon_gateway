@@ -42,6 +42,8 @@ Extensions keep what a site answered for a few minutes, usually ten. `GetLatestM
 
 `GetRequestLimit` answers how many requests a minute an extension allows itself. Extensions do not say it, so an unused copy of the extension sends invented requests, with no way to the site, and we watch when it starts to wait. The answer can be a little too low, and takes as long as the extension's own pause. 0 means that it never waited, or that it could not be tried.
 
+`GetCookies` lists the host's unexpired cookies across paths. Outgoing requests use only cookies that match the host, path and protocol. A site can expire a single cookie without deleting another of the same name on a different path. Session cookies from HTTP and WebView stay in memory until the gateway stops.
+
 ### Fields that need a word
 
 An empty field means that the extension did not say.
@@ -83,7 +85,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 | Reason | Meaning |
 |---|---|
 | `SITE_RATE_LIMITED` | The site asked us to slow down. |
-| `SITE_BLOCKED` | The site refused us, or its protection stopped us. The gateway does not try to get around that. |
+| `SITE_BLOCKED` | The site refused us, or Cloudflare stopped us and its check did not pass in our browser. The gateway solves no captcha. |
 | `SITE_NOT_FOUND` | The page of the manga or the chapter is gone (404 or 410). |
 | `SITE_DOWN` | The site did not answer, or not in time, or answered with a server error. Or its address leads into our own network. |
 | `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
@@ -96,6 +98,16 @@ Its metadata has `http_status`, when the site sent one, and `retry_after_seconds
 
 Any other status is a fault of the gateway itself.
 
+After Cloudflare refused us, or its check did not pass, the gateway pauses OkHttp requests to the same scheme, host and port. It uses the site's `Retry-After` (up to one day) or one minute if no positive wait was given. During that pause the caller gets `SITE_BLOCKED` with the original status and the remaining `retry_after_seconds`. These local refusals do not extend the pause. The pause lives in memory and expires without sending a probe.
+
+### Browser checks
+
+Cloudflare can stop a request with a challenge, which it marks with the header `cf-mitigated: challenge`. The gateway then opens that address in Chromium, with the site's proxy, the user agent of the stopped request and the cookies it has. The browser is told to say that user agent in its client hints too, because it would otherwise tell the site that it is headless. When the site sets `cf_clearance`, or its own page takes the place of the challenge, the cookies of the browser are handed to OkHttp and the request is asked again, once. One browser runs per site at a time, and whoever else is stopped by that site waits for its result. The browser waits up to 30 seconds. A check that wants a person to click on something is not passed.
+
+Any other 403 or 503 is the site's own answer and goes to the extension, also when Cloudflare hands it on. MangaFire, for one, answers 403 when it wants its captcha solved, and its extension handles that itself. A 403 counts as Cloudflare's only when the answer is one of Cloudflare's own pages. A 503 from Cloudflare is counted as its refusal, because a site behind Cloudflare that is simply down answers that way.
+
+`passBrowserChecks` in `server.network` turns the browser off. The gateway then refuses a challenge at once.
+
 ## Extensions
 
 They come from the [Keiyoushi](https://github.com/keiyoushi/extensions) repository. An extension is code from the internet that runs inside this process, so the gateway checks before it loads one:
@@ -107,7 +119,7 @@ They come from the [Keiyoushi](https://github.com/keiyoushi/extensions) reposito
 
 ### Versions that get around a check
 
-A site may refuse us, with a 403, a captcha or a browser check, and the gateway accepts that. Some extensions do not. So `InstallExtension` and `UpdateExtension` read the code of a JAR before they run any of it. When it gets around a check that the installed version does not get around, they fail with `HELD_BACK`, and the installed version goes on running. An update that gets around nothing new is installed: holding it back would only keep older code that does the same. `ListExtensions` says why, also after a restart, because `held-back.properties` beside the extensions keeps it.
+A site may refuse us with a 403 or a captcha, and the gateway accepts that. It passes a check of Cloudflare itself, but solves no captcha. Some extensions go further. So `InstallExtension` and `UpdateExtension` read the code of a JAR before they run any of it. When it gets around a check that the installed version does not get around, they fail with `HELD_BACK`, and the installed version goes on running. An update that gets around nothing new is installed: holding it back would only keep older code that does the same. `ListExtensions` says why, also after a restart, because `held-back.properties` beside the extensions keeps it.
 
 | Reason | What the code does |
 |---|---|
@@ -185,7 +197,7 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 | `moe/radar/mihon_gateway/evasion` | Whether the code of an extension gets around checks of a site |
 | `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, when an answer has to be fresh, which proxy a site goes through, and that no request goes into our own network |
 | `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait, and that an answer has to be fresh, to OkHttp's threads. |
-| `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat uses the `BrowserPage` interface. Playwright keeps processing events after a page loads so delayed JavaScript calls can reach the extension. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. |
+| `moe/radar/mihon_gateway/browser` | A headless browser for extensions that need a WebView. Each WebView has its own, on its own thread, so a page that hangs holds up no other. It closes with the WebView, with the next page, or after five minutes. AndroidCompat uses the `BrowserPage` interface. Playwright keeps processing events after a page loads so delayed JavaScript calls can reach the extension. AndroidCompat's main thread can miss what is posted while it falls asleep, and then hangs for good, so we post only once it sleeps. `BrowserCheck` passes a check of Cloudflare in that browser, one per site at a time. |
 | `moe/radar/mihon_gateway/config` | The network settings of `server.conf` |
 | `eu/kanade`, `suwayomi` | Code from Mihon and Suwayomi that extensions build on |
 
@@ -208,6 +220,8 @@ An extension may log a missing `org.chromium.support_lib_glue.SupportLibReflecti
 ## Configuration
 
 The container keeps everything in `/home/mihon/.local/share/mihon_gateway`, or in `DATA_DIR`. Mount a volume there, as `docker-compose.yml` does. Without one, installed extensions, preferences and cookies are lost with the container.
+
+A browser, for a check of Cloudflare or for a WebView of an extension, needs a few hundred MB beside the JVM. Let the container use more than the JVM alone, or the kernel ends it when the first one opens.
 
 `server.conf` in that folder changes the settings. [`server-reference.conf`](src/main/resources/server-reference.conf) has the defaults.
 
@@ -237,6 +251,7 @@ server.network {
 | `proxies` | The proxies that sites are spread over. In a password, special characters are written like `%40` for `@`. A wrong address stops the start. |
 | `PROXIES` | An environment variable with the same addresses, separated by commas. It counts instead of `proxies`, unless it is empty. |
 | `rotateEveryMinutes` | After this time a site moves on to the next proxy in the list. A connection that is still open then carries one last request. 0, the default, means never. |
+| `passBrowserChecks` | Whether a check of Cloudflare is passed in the gateway's browser. `false` refuses a challenge at once. |
 
 - A site keeps its proxy, so that its cookies and sessions stay together. The hosts of one domain are one site. A new site gets the proxy with the fewest sites. After a restart all sites are new.
 - A proxy that cannot be reached rests for 1 minute, then 5, then 15. Until it is back, its sites use the next one in the list.

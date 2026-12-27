@@ -22,6 +22,7 @@ private const val EVENT_INTERVAL_MS = 50.0
 class OwnBrowser(
     private val longestLife: Duration = 5.minutes,
     private val chooseProxy: () -> ProxyServer? = { null },
+    private val userAgent: String? = null,
 ) {
     @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
     private val onlyThreadThatMayUseIt = newSingleThreadContext("browser")
@@ -38,7 +39,7 @@ class OwnBrowser(
                 val proxy = chooseProxy()
                 withTimeoutOrNull(longestLife) {
                     Playwright.create().use { playwright ->
-                        val page = playwright.chromium().openPage(proxy)
+                        val page = playwright.chromium().openPage(proxy, userAgent)
                         use(page, proxy)
                         while (isActive && !page.isClosed) {
                             page.waitForTimeout(EVENT_INTERVAL_MS)

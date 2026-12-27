@@ -19,7 +19,7 @@ class CookieCalls(private val cookieStore: PersistentCookieStore) {
     }
 
     fun getCookies(request: GetCookiesRequest): GetCookiesResponse {
-        val sentToSite = cookieStore.get(parseUrl(request.url))
+        val sentToSite = cookieStore.forHost(parseUrl(request.url).host)
         return getCookiesResponse { cookies += sentToSite.map { toProto(it) } }
     }
 
@@ -28,7 +28,7 @@ class CookieCalls(private val cookieStore: PersistentCookieStore) {
             cookieStore.removeAll()
             return
         }
-        val domainsSentToSite = cookieStore.get(parseUrl(request.url)).map { it.domain }.distinct()
+        val domainsSentToSite = cookieStore.forHost(parseUrl(request.url).host).map { it.domain }.distinct()
         domainsSentToSite.forEach { cookieStore.remove(URI("https://$it")) }
     }
 }

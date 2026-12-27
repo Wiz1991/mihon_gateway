@@ -11,10 +11,15 @@ import xyz.nulldev.androidcompat.AndroidCompatInitializer
 import xyz.nulldev.androidcompat.androidCompatModule
 import xyz.nulldev.ts.config.GlobalConfigManager
 import xyz.nulldev.ts.config.configManagerModule
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
-fun startAndroidEnvironment(outsideOnly: OutsideOnly = OutsideOnly()) {
+fun startAndroidEnvironment(
+    outsideOnly: OutsideOnly = OutsideOnly(),
+    longestWaitForABrowserCheck: Duration = 30.seconds,
+) {
     val app = App()
-    startKoin { modules(createAppModule(app, outsideOnly), androidCompatModule(), configManagerModule()) }
+    startKoin { modules(createAppModule(app, outsideOnly, longestWaitForABrowserCheck), androidCompatModule(), configManagerModule()) }
     AndroidCompatInitializer().init(::PlaywrightWebViewFallback)
     GlobalConfigManager.registerModules(NetworkConfigModule.readFrom(GlobalConfigManager.config))
     AndroidCompat().startApp(app)

@@ -83,7 +83,7 @@ fun siteFailure(
     }
     val metadata = buildMap {
         if (httpStatus != null) put("http_status", httpStatus.toString())
-        requestedWait.seconds?.let { put("retry_after_seconds", it.toString()) }
+        (blocked?.remainingSeconds ?: requestedWait.seconds)?.let { put("retry_after_seconds", it.toString()) }
         putAll(refusedPage.describe(httpStatus))
     }
     return failedCall(reason, "${source.name}: ${firstMessage(causes)}", failure, metadata)

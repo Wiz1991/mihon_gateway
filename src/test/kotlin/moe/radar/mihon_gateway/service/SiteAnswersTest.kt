@@ -11,13 +11,16 @@ import moe.radar.mihon_gateway.test.FakeSource
 import moe.radar.mihon_gateway.test.failureOf
 import moe.radar.mihon_gateway.test.popular
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.koin.test.get
 import java.io.IOException
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class SiteAnswersTest : AndroidEnvironmentTest() {
     private val site = MockWebServer()
@@ -77,12 +80,45 @@ class SiteAnswersTest : AndroidEnvironmentTest() {
         val page = "<title>Just a moment...</title><script>let a</script><p>Enable cookies.</p><p>Your IP: 203.0.113.7</p>"
         val refusal = MockResponse().setResponseCode(403).setHeader("Content-Type", "text/html").setBody(page)
 
-        for (server in listOf("cloudflare", "nginx")) {
+        for (server in listOf("nginx", "cloudflare")) {
             val failure = failureAfter(refusal.clone().setHeader("Server", server))
 
             assertEquals("SITE_BLOCKED", failure.reason, server)
             assertEquals("Just a moment...", failure.metadata["page_title"], server)
             assertEquals("Enable cookies. Your IP: …", failure.metadata["page_text"], server)
+        }
+    }
+
+    @Test
+    fun `a second caller sees the pause without asking the site again`() = runBlocking<Unit> {
+        failureAfter(MockResponse().setResponseCode(503).setHeader("Server", "cloudflare"))
+        site.enqueue(MockResponse())
+
+        val second = failureOf { popular(sourceThatAsksTheSite(get<NetworkHelper>().client.newBuilder().build())) }
+
+        assertEquals(1, site.requestCount)
+        assertEquals("SITE_BLOCKED", second.reason)
+        assertEquals("503", second.metadata["http_status"])
+        assertTrue(second.metadata.getValue("retry_after_seconds").toLong() in 1..60)
+    }
+
+    @Test
+    fun `a browser check that the browser does not pass blocks us, and its page is passed on`() = runBlocking<Unit> {
+        val answered = site.dispatcher
+        site.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(403)
+                .setHeader("Server", "cloudflare")
+                .setHeader("cf-mitigated", "challenge")
+                .setHeader("Content-Type", "text/html")
+                .setBody("<title>Just a moment...</title><p>Enable cookies.</p>")
+        }
+        try {
+            val failure = failureOf { popular(sourceThatAsksTheSite()) }
+
+            assertEquals("SITE_BLOCKED", failure.reason)
+            assertEquals(mapOf("http_status" to "403", "page_title" to "Just a moment...", "page_text" to "Enable cookies."), failure.metadata)
+        } finally {
+            site.dispatcher = answered
         }
     }
 

@@ -9,7 +9,6 @@ import java.net.CookieStore
 import java.net.HttpCookie
 import java.net.URI
 import java.util.concurrent.locks.ReentrantLock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 // from TachiWeb-Server
@@ -32,13 +31,13 @@ class PersistentCookieStore(
                 val cookies = prefs.getStringSet(domain, emptySet())
                 if (!cookies.isNullOrEmpty()) {
                     try {
-                        val url = "http://$domain".toHttpUrlOrNull() ?: return@forEach
+                        val url = "https://$domain".toHttpUrlOrNull() ?: return@forEach
                         val nonExpiredCookies =
                             cookies
                                 .mapNotNull { Cookie.parse(url, it) }
                                 .filter { !it.hasExpired() }
                                 .groupBy { it.domain }
-                                .mapValues { it.value.distinctBy { it.name } }
+                                .mapValues { it.value.distinctBy { it.name to it.path } }
                         nonExpiredCookies.forEach { (domain, cookies) ->
                             cookieMap[domain] = cookies
                             domainsToSave.add(domain)
@@ -57,29 +56,41 @@ class PersistentCookieStore(
         url: HttpUrl,
         cookies: List<Cookie>,
     ) {
-        lock.withLock {
-            val domainsToSave = mutableSetOf<String>()
-            // Append or replace the cookies for this domain.
-            for (cookie in cookies) {
-                val cookiesForDomain = cookieMap[cookie.domain].orEmpty().toMutableList()
-                // Find a cookie with the same name. Replace it if found, otherwise add a new one.
-                val pos = cookiesForDomain.indexOfFirst { it.name == cookie.name }
-                if (pos == -1) {
-                    cookiesForDomain.add(cookie)
-                } else {
-                    cookiesForDomain[pos] = cookie
-                }
-                cookieMap[cookie.domain] = cookiesForDomain
-                domainsToSave.add(cookie.domain)
-            }
+        store(cookies)
+    }
 
-            saveToDisk(domainsToSave.toSet())
+    // Chromium can normalize cookie attributes on import. Compare its two snapshots, and
+    // leave alone any cookie that a concurrent HTTP response has changed since import.
+    fun applyBrowserChanges(initial: List<Cookie>, before: List<Cookie>, after: List<Cookie>) = lock.withLock {
+        fun key(c: Cookie) = Triple(c.domain, c.path, c.name)
+        val sent = initial.associateBy(::key)
+        val old = before.associateBy(::key)
+        val latest = after.associateBy(::key)
+        val changes = (old.keys + latest.keys).mapNotNull { id ->
+            if (old[id] == latest[id]) return@mapNotNull null
+            val current = cookieMap[id.first]?.find { key(it) == id }
+            if (current != sent[id]) return@mapNotNull null
+            latest[id] ?: old.getValue(id).newBuilder().expiresAt(0).build()
         }
+        store(changes)
+    }
+
+    private fun store(cookies: List<Cookie>) = lock.withLock {
+        val byDomain = cookies.groupBy { it.domain }
+        for ((domain, updates) in byDomain) {
+            val current = cookieMap[domain].orEmpty().associateByTo(linkedMapOf()) { it.name to it.path }
+            for (cookie in updates) {
+                val key = cookie.name to cookie.path
+                if (cookie.hasExpired()) current.remove(key) else current[key] = cookie
+            }
+            if (current.isEmpty()) cookieMap.remove(domain) else cookieMap[domain] = current.values.toList()
+        }
+        if (byDomain.isNotEmpty()) saveToDisk(byDomain.keys)
     }
 
     override fun removeAll(): Boolean =
         lock.withLock {
-            val wasNotEmpty = cookieMap.isEmpty()
+            val wasNotEmpty = cookieMap.isNotEmpty()
             prefs.edit().clear().apply()
             cookieMap.clear()
             wasNotEmpty
@@ -101,45 +112,25 @@ class PersistentCookieStore(
     }
 
     fun get(url: HttpUrl): List<Cookie> =
-        lock.withLock {
-            cookieMap.entries
-                .filter {
-                    url.host == it.key || url.host.endsWith("." + it.key)
-                }.flatMap { it.value }
-        }
+        forHost(url.host).filter { it.matches(url) }.sortedByDescending { it.path.length }
 
-    override fun add(
-        uri: URI?,
-        cookie: HttpCookie,
-    ) {
-        lock.withLock {
-            val cookie = cookie.toCookie(uri?.host) ?: return@withLock
-            val cookiesForDomain = cookieMap[cookie.domain].orEmpty().toMutableList()
-            // Find a cookie with the same name. Replace it if found, otherwise add a new one.
-            val pos = cookiesForDomain.indexOfFirst { it.name == cookie.name }
-            if (pos == -1) {
-                cookiesForDomain.add(cookie)
-            } else {
-                cookiesForDomain[pos] = cookie
-            }
-            cookieMap[cookie.domain] = cookiesForDomain
-            saveToDisk(setOf(cookie.domain))
-        }
+    // Management calls need all paths, even when the caller supplied only the site's root.
+    fun forHost(host: String): List<Cookie> = lock.withLock {
+        cookieMap.entries
+            .filter { host == it.key || host.endsWith("." + it.key) }
+            .flatMap { it.value }
+            .filter { !it.hasExpired() && (!it.hostOnly || it.domain == host) }
     }
 
-    override fun getCookies(): List<HttpCookie> =
-        lock.withLock {
-            cookieMap.values.flatMap {
-                it.map {
-                    it.toHttpCookie()
-                }
-            }
-        }
+    override fun add(uri: URI?, cookie: HttpCookie) {
+        cookie.toCookie(uri?.host)?.let { store(listOf(it)) }
+    }
 
-    fun getStoredCookies(): List<Cookie> =
-        lock.withLock {
-            cookieMap.values.flatMap { it }
-        }
+    override fun getCookies(): List<HttpCookie> = getStoredCookies().map { it.toHttpCookie() }
+
+    fun getStoredCookies(): List<Cookie> = lock.withLock {
+        cookieMap.values.flatten().filterNot { it.hasExpired() }
+    }
 
     override fun getURIs(): List<URI> =
         lock.withLock {
@@ -206,8 +197,6 @@ class PersistentCookieStore(
             .also {
                 if (maxAge != -1L) {
                     it.expiresAt(System.currentTimeMillis() + maxAge.seconds.inWholeMilliseconds)
-                } else {
-                    it.expiresAt(Long.MAX_VALUE)
                 }
                 if (secure) {
                     it.secure()
@@ -215,8 +204,8 @@ class PersistentCookieStore(
                 if (isHttpOnly) {
                     it.httpOnly()
                 }
-                if (domain != null && !domain.startsWith('.')) {
-                    it.hostOnlyDomain(domain.removePrefix("."))
+                if (domain == null || !domain.startsWith('.')) {
+                    it.hostOnlyDomain(domain ?: requireNotNull(urlDomain))
                 }
             }.build()
     }
@@ -233,10 +222,10 @@ class PersistentCookieStore(
             path = it.path
             secure = it.secure
             maxAge =
-                if (it.persistent) {
+                if (!it.persistent) {
                     -1
                 } else {
-                    (it.expiresAt.milliseconds - System.currentTimeMillis().milliseconds).inWholeSeconds
+                    (it.expiresAt - System.currentTimeMillis() + 999).coerceAtLeast(0) / 1000
                 }
 
             isHttpOnly = it.httpOnly

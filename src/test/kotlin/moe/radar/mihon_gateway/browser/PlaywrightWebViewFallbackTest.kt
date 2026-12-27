@@ -49,6 +49,19 @@ class PlaywrightWebViewFallbackTest : BrowserTest() {
     }
 
     @Test
+    fun `the browser can delete a cookie and leave a new session cookie`() {
+        cookieStore.addAll(page, listOf(cookie("previous", "1")))
+        site.enqueue(html("document.cookie = 'current=2; Path=/'").addHeader("Set-Cookie", "previous=; Max-Age=0; Path=/"))
+
+        webView.loadFully(page)
+
+        val current = cookieStore.get(page).single()
+        assertEquals("current", current.name)
+        assertEquals(false, current.persistent)
+        assertEquals(true, current.hostOnly)
+    }
+
+    @Test
     fun `a script in the page can call the extension and gets its answer`() {
         onMainThread { webView.addJavascriptInterface(Bridge(), "Android") }
         site.enqueue(html("Android.remember('chapter', 7, true)"))

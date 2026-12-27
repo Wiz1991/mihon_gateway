@@ -47,10 +47,15 @@ class PlaywrightWebViewFallback(
             address?.let { network.outsideOnly.requireOutside(it.host) }
             tellClient { client?.onPageStarted(webView, document.url, null) }
 
-            address?.let { page.context().addCookies(network.cookieStore.get(it).map(::toBrowser)) }
+            val initial = address?.let { network.cookieStore.get(it) }.orEmpty()
+            if (initial.isNotEmpty()) page.context().addCookies(initial.map(::toBrowser))
+            val before = page.context().cookies().map(::fromBrowser)
             for ((name, target) in interfaces) page.letScriptsCall(target, name)
             page.openDocument(document, network.outsideOnly, proxy)
-            address?.let { network.cookieStore.addAll(it, page.context().cookies().map(::fromBrowser)) }
+            if (address != null) {
+                val after = page.context().cookies().map(::fromBrowser)
+                network.cookieStore.applyBrowserChanges(initial, before, after)
+            }
             loadedPage = page
 
             tellClient { client?.onPageFinished(webView, document.url) }

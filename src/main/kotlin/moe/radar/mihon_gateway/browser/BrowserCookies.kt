@@ -4,7 +4,7 @@ import okhttp3.Cookie
 import com.microsoft.playwright.options.Cookie as BrowserCookie
 
 fun toBrowser(cookie: Cookie): BrowserCookie = BrowserCookie(cookie.name, cookie.value)
-    .setDomain(cookie.domain)
+    .setDomain(if (cookie.hostOnly) cookie.domain else ".${cookie.domain}")
     .setPath(cookie.path)
     .setSecure(cookie.secure)
     .setHttpOnly(cookie.httpOnly)
@@ -13,11 +13,14 @@ fun toBrowser(cookie: Cookie): BrowserCookie = BrowserCookie(cookie.name, cookie
 fun fromBrowser(cookie: BrowserCookie): Cookie = Cookie.Builder()
     .name(cookie.name)
     .value(cookie.value)
-    .domain(requireNotNull(cookie.domain).removePrefix("."))
+    .apply {
+        val host = requireNotNull(cookie.domain)
+        if (host.startsWith('.')) domain(host.removePrefix(".")) else hostOnlyDomain(host)
+    }
     .path(requireNotNull(cookie.path))
     .apply {
         val seconds = requireNotNull(cookie.expires)
-        expiresAt(if (seconds > 0) (seconds * 1000).toLong() else Long.MAX_VALUE)
+        if (seconds >= 0) expiresAt((seconds * 1000).toLong())
         if (requireNotNull(cookie.secure)) secure()
         if (requireNotNull(cookie.httpOnly)) httpOnly()
     }
