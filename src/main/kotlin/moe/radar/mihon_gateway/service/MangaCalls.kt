@@ -7,6 +7,7 @@ import io.opentelemetry.extension.kotlin.asContextElement
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.extension.InstalledExtensions
 import moe.radar.mihon_gateway.network.FreshAnswers
+import moe.radar.mihon_gateway.network.GroupVotes
 import moe.radar.mihon_gateway.proto.GetLatestMangaRequest
 import moe.radar.mihon_gateway.proto.GetLatestMangaResponse
 import moe.radar.mihon_gateway.proto.GetPopularMangaRequest
@@ -81,17 +82,21 @@ class MangaCalls(private val installed: InstalledExtensions, private val places:
             memo = parseMemo(request.memo)
         }
         return places.askSourceUnlessBusy(source, "read", reasonWhenGone = FailureReason.SITE_NOT_FOUND) {
-            val update = source.getMangaUpdate(
-                asked,
-                chapters = emptyList(),
-                fetchDetails = request.details,
-                fetchChapters = true,
-            )
+            val votes = GroupVotes()
+            val update = withContext(votes.asContextElement()) {
+                source.getMangaUpdate(
+                    asked,
+                    chapters = emptyList(),
+                    fetchDetails = request.details,
+                    fetchChapters = true,
+                )
+            }
             val read = update.manga.apply { fillInWhatTheExtensionLeftOut(request) }
             val now = Clock.System.now()
             readMangaResponse {
                 manga = if (request.details) toProto(read, source) else urlAndMemoToProto(read)
                 chapters += update.chapters.distinctBy { it.url }.map { toProto(it, source, now) }
+                groupVotes += votes.groups.map(::toProto)
             }
         }
     }

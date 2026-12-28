@@ -254,6 +254,12 @@ message ReadMangaRequest {
 message ReadMangaResponse {
   Manga manga = 1;
   repeated Chapter chapters = 2;
+  repeated GroupVotes group_votes = 3;
+}
+
+message GroupVotes {
+  string group = 1;
+  int32 votes = 2;
 }
 
 message Chapter {

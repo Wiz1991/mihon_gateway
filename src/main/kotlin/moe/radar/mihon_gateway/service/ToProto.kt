@@ -7,16 +7,19 @@ import eu.kanade.tachiyomi.source.model.SChapter.ContentAccess
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import moe.radar.mihon_gateway.extension.InstalledExtension
+import moe.radar.mihon_gateway.network.VotedGroup
 import moe.radar.mihon_gateway.picture.PlainPicture
 import moe.radar.mihon_gateway.proto.Chapter
 import moe.radar.mihon_gateway.proto.CookieData
 import moe.radar.mihon_gateway.proto.Extension
+import moe.radar.mihon_gateway.proto.GroupVotes
 import moe.radar.mihon_gateway.proto.Manga
 import moe.radar.mihon_gateway.proto.Source
 import moe.radar.mihon_gateway.proto.chapter
 import moe.radar.mihon_gateway.proto.cookieData
 import moe.radar.mihon_gateway.proto.extension
 import moe.radar.mihon_gateway.proto.externalLink
+import moe.radar.mihon_gateway.proto.groupVotes
 import moe.radar.mihon_gateway.proto.manga
 import moe.radar.mihon_gateway.proto.page
 import moe.radar.mihon_gateway.proto.source
@@ -112,6 +115,11 @@ fun toProto(from: SChapter, source: CatalogueSource, now: Instant): Chapter = ch
     dateUpload = from.date_upload
     locked = access is ContentAccess.Locked || (access is ContentAccess.Scheduled && access.unlockAt > now)
     if (access is ContentAccess.Scheduled) opensAt = access.unlockAt.toEpochMilliseconds()
+}
+
+fun toProto(from: VotedGroup): GroupVotes = groupVotes {
+    group = from.name
+    votes = from.score
 }
 
 fun toProto(from: Page, plainPicture: PlainPicture?): ProtoPage = page {

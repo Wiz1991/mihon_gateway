@@ -34,6 +34,8 @@ Extensions keep what a site answered for a few minutes, usually ten. `GetLatestM
 
 `ReadManga` always answers the chapters, in the site's order, each url once. With `details` it also answers everything about the manga. Without, `manga` holds only the `url` and `memo` to use from now on. Extensions for API 1.6 answer both parts from one request to the site when they can.
 
+`group_votes` holds what readers think of the groups of this manga, likes minus dislikes. Only Atsumaru has them. The gateway reads them from the page its extension loads anyway, so they cost no request, and leaves them empty when that page looks different.
+
 `ListPages` answers the pages of a chapter in reading order. It takes the chapter's `url`, `name` and `memo` as `ReadManga` gave them. A chapter that only members can read can have no pages. The list is for reading now: many sites give their pictures an address that ends after minutes or hours.
 
 `GetImage` loads a cover or a page. For a page, send `image_url` as `url`, and `page_url`, both as `ListPages` gave them.
