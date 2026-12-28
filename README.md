@@ -230,7 +230,11 @@ The gateway checks the initial browser address and requests for resources from s
 
 In Moe Radar, open **Sources → Atsumaru → Settings** and turn on **Proxy rotation**. Every source has this switch, including sources without extension settings. The choice is saved by source ID and applies to new requests immediately. Other sources stay direct, even when they use the same domain. Direct requests and proxied requests have separate Cloudflare pauses.
 
-Configure the pool once on the gateway through `PROXIES` or `server.conf` and restart the gateway. The dashboard shows the interval or the pool status. It never receives proxy addresses or credentials. With no proxies, leave the switch off. A source with the switch on returns `PROXY_DOWN` if the pool is empty or unreachable.
+In Moe Radar, open **Settings → Webshare** and import the HTTP proxy list from Webshare's Direct export. Each line contains `IPv4:port:username:password` or `IPv4:port` for IP authentication. Imports merge by address and port. Reimport an address to update its password. The dashboard can remove individual imports and only receives addresses and ports back. The limit is 500 imported proxies and 64 KiB per import. Changes apply to new calls and reset site assignments.
+
+The gateway stores the list in plain text in `$DATA_DIR/webshare.txt` with owner-only permissions. Keep the data volume and backups private. Use a protected connection to the dashboard. Anyone with access to the private API or gateway can change routing.
+
+You can also configure proxies through `PROXIES` or `server.conf` and restart the gateway. These entries stay separate from the imported list and take part in the same pool. Imports cannot replace or remove them. With no proxies, leave the switch off. A source with the switch on returns `PROXY_DOWN` if the pool is empty or unreachable.
 
 **Upgrade** — Previously, setting `PROXIES` or `proxies` sent all requests through the pool. To keep that behavior, set `server.network.proxyByDefault = true` before upgrading. Set `rotateEveryMinutes = 0` to retain the previous fixed assignments.
 

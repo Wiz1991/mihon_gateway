@@ -4,7 +4,6 @@ import com.linecorp.armeria.server.Server
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.runBlocking
-import moe.radar.mihon_gateway.telemetry.NoProxies
 import moe.radar.mihon_gateway.telemetry.Telemetry
 import moe.radar.mihon_gateway.telemetry.startGauges
 import org.koin.core.context.GlobalContext
@@ -25,7 +24,7 @@ object Main {
             network = network,
             extensionsFolder = File(ApplicationRootDir, "extensions").apply { mkdirs() },
         )
-        startGauges(gateway.installed, network.proxies ?: NoProxies)
+        startGauges(gateway.installed, network.proxyPool)
         gateway.loadExtensions()
 
         val server = gateway.createServer(port)

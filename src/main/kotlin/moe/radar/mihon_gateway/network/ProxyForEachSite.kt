@@ -22,12 +22,29 @@ private const val LONGEST_WAIT_FOR_A_PROXY_MS = 5_000
 class ProxyDown(override val message: String) : RuntimeException(message)
 
 fun OkHttpClient.Builder.sendThrough(proxies: ProxyForEachSite): OkHttpClient.Builder {
-    val passwords = HttpProxyPasswords(proxies.rotation.proxies)
     letJavaAnswerSocksProxies(proxies.rotation.proxies)
     return proxySelector(proxies)
-        .proxyAuthenticator(passwords)
-        .addNetworkInterceptor(passwords)
-        .addNetworkInterceptor(LeaveFormerProxyInterceptor(proxies))
+        .proxyAuthenticator(proxies.passwords)
+        .watchProxies()
+}
+
+fun OkHttpClient.Builder.watchProxies(): OkHttpClient.Builder =
+    addNetworkInterceptor { chain ->
+        val pool = chain.proxySelector as? ProxyForEachSite
+        if (pool == null) chain.proceed(chain.request()) else pool.passwords.intercept(chain)
+    }.addNetworkInterceptor(LeaveFormerProxyInterceptor)
+
+private object LeaveFormerProxyInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val proxies = chain.proxySelector as? ProxyForEachSite ?: return chain.proceed(request)
+        val proxyInUse = chain.connection()!!.route().proxy
+        if (proxyInUse == Proxy.NO_PROXY) return chain.proceed(request)
+        val proxyOfTheSite = proxies.rotation.proxyFor(request.url.host, proxies.clock.now())
+        if (proxyOfTheSite == null || proxyOfTheSite.javaProxy == proxyInUse) return chain.proceed(request)
+        val lastOnThisConnection = request.newBuilder().header("Connection", "close").build()
+        return chain.proceed(lastOnThisConnection)
+    }
 }
 
 class ProxyForEachSite(
@@ -36,6 +53,7 @@ class ProxyForEachSite(
     val clock: Clock = Clock.System,
 ) : ProxySelector(), ProxyUse {
     private val logger = KotlinLogging.logger {}
+    val passwords = HttpProxyPasswords(rotation.proxies)
 
     override fun select(uri: URI): List<Proxy> {
         val host = uri.toString().toHttpUrl().host
@@ -79,17 +97,5 @@ class ProxyForEachSite(
     } catch (failure: IOException) {
         logger.warn { "Proxy ${proxy.name} cannot be reached: $failure" }
         false
-    }
-}
-
-private class LeaveFormerProxyInterceptor(private val proxies: ProxyForEachSite) : Interceptor {
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val proxyInUse = chain.connection()!!.route().proxy
-        if (proxyInUse == Proxy.NO_PROXY) return chain.proceed(request)
-        val proxyOfTheSite = proxies.rotation.proxyFor(request.url.host, proxies.clock.now())
-        if (proxyOfTheSite == null || proxyOfTheSite.javaProxy == proxyInUse) return chain.proceed(request)
-        val lastOnThisConnection = request.newBuilder().header("Connection", "close").build()
-        return chain.proceed(lastOnThisConnection)
     }
 }

@@ -24,12 +24,28 @@ service MangaSourceService {
   rpc ListPages(ListPagesRequest) returns (ListPagesResponse);
   rpc GetImage(GetImageRequest) returns (GetImageResponse);
 
+  rpc GetWebshareProxies(Empty) returns (WebshareProxies);
+  rpc ImportWebshareProxies(ImportWebshareProxiesRequest) returns (WebshareProxies);
+  rpc RemoveWebshareProxy(RemoveWebshareProxyRequest) returns (WebshareProxies);
+
   rpc SetCookies(SetCookiesRequest) returns (Empty);
   rpc GetCookies(GetCookiesRequest) returns (GetCookiesResponse);
   rpc ClearCookies(ClearCookiesRequest) returns (Empty);
 }
 
 message Empty {}
+
+message WebshareProxies {
+  repeated string addresses = 1;
+}
+
+message ImportWebshareProxiesRequest {
+  string text = 1;
+}
+
+message RemoveWebshareProxyRequest {
+  string address = 1;
+}
 
 message Extension {
   reserved 10;

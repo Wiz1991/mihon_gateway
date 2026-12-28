@@ -18,25 +18,28 @@ import moe.radar.mihon_gateway.browser.BrowserScreenshots
 import moe.radar.mihon_gateway.config.NetworkConfigModule
 import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
 import moe.radar.mihon_gateway.network.OutsideOnly
-import moe.radar.mihon_gateway.network.ProxyForEachSite
-import moe.radar.mihon_gateway.network.ProxyRotation
+import moe.radar.mihon_gateway.network.ProxyDown
+import moe.radar.mihon_gateway.network.ProxyPool
 import moe.radar.mihon_gateway.network.RefusedPageInterceptor
 import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
 import moe.radar.mihon_gateway.network.SourceProxies
 import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
-import moe.radar.mihon_gateway.network.sendThrough
+import moe.radar.mihon_gateway.network.letJavaAnswerSocksProxies
+import moe.radar.mihon_gateway.network.watchProxies
 import moe.radar.mihon_gateway.picture.OfflineInterceptor
-import moe.radar.mihon_gateway.telemetry.NoProxies
 import moe.radar.mihon_gateway.telemetry.SiteRequestTracing
 import okhttp3.Cache
 import okhttp3.OkHttpClient
+import xyz.nulldev.ts.config.ApplicationRootDir
 import xyz.nulldev.ts.config.GlobalConfigManager
 import java.net.CookieHandler
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.Proxy
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -44,6 +47,7 @@ class NetworkHelper(
     context: Context,
     val outsideOnly: OutsideOnly = OutsideOnly(),
     longestWaitForABrowserCheck: Duration = 30.seconds,
+    webshareFile: Path = Path.of(ApplicationRootDir, "webshare.txt"),
 ) {
     //    private val preferences: PreferencesHelper by injectLazy()
 
@@ -62,18 +66,21 @@ class NetworkHelper(
     // Tachidesk <--
 
     private val network = GlobalConfigManager.module<NetworkConfigModule>()
-    val proxies: ProxyForEachSite? = proxiesFrom(network, outsideOnly)
+    val proxyPool = ProxyPool(network.proxies, network.rotateEvery, outsideOnly, webshareFile)
+    val proxies get() = proxyPool.current
 
     val sourceProxies = SourceProxies(
         context.getSharedPreferences("gateway_proxies", Context.MODE_PRIVATE),
         network.proxyByDefault,
-        proxies,
+        proxyPool,
     )
     private val screenshots = BrowserScreenshots(network.browserScreenshots)
     private val directCheck = BrowserCheck(cookieStore, outsideOnly, { null }, longestWaitForABrowserCheck, screenshots)
-    private val proxyCheck = proxies?.let { pool ->
-        BrowserCheck(cookieStore, outsideOnly, pool::firstThatAnswers, longestWaitForABrowserCheck, screenshots)
-    }
+    private val proxyCheck = BrowserCheck(
+        cookieStore, outsideOnly,
+        { host -> proxies?.firstThatAnswers(host) ?: throw ProxyDown("No proxies configured") },
+        longestWaitForABrowserCheck, screenshots,
+    )
 
     private val userAgent =
         MutableStateFlow(
@@ -102,17 +109,20 @@ class NetworkHelper(
                     ).addInterceptor(UncaughtExceptionInterceptor())
                     .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
 
-            val tracing = SiteRequestTracing(proxies ?: NoProxies)
+            val tracing = SiteRequestTracing(proxyPool)
             builder.eventListenerFactory(tracing).addInterceptor(tracing)
             builder.addInterceptor(FreshAnswersInterceptor())
             builder.addInterceptor(OfflineInterceptor())
             builder.addNetworkInterceptor(RequestedWaitInterceptor())
 
             builder.addInterceptor { chain ->
-                val route = if (sourceProxies.forCall() == null && proxies != null) {
-                    chain.withProxy(Proxy.NO_PROXY).withSocketFactory(outsideOnly)
-                } else {
-                    chain
+                val pool = sourceProxies.forCall()
+                val route = when {
+                    pool != null -> chain.withProxy(null).withProxySelector(pool)
+                        .withProxyAuthenticator(pool.passwords)
+                        .withSocketFactory(SocketFactory.getDefault())
+                    proxies != null -> chain.withProxy(Proxy.NO_PROXY).withSocketFactory(outsideOnly)
+                    else -> chain
                 }
                 route.proceed(chain.request())
             }
@@ -120,13 +130,14 @@ class NetworkHelper(
             val protection = CloudflareInterceptor(
                 userAgent = ::defaultUserAgentProvider,
                 passBrowserCheck = if (network.passBrowserChecks) directCheck::pass else null,
-                passProxyCheck = if (network.passBrowserChecks && proxyCheck != null) proxyCheck::pass else null,
+                passProxyCheck = if (network.passBrowserChecks) proxyCheck::pass else null,
             )
             builder.addInterceptor(protection)
             builder.addNetworkInterceptor(protection.networkInterceptor)
             builder.addInterceptor(RefusedPageInterceptor())
 
-            if (proxies == null) builder.socketFactory(outsideOnly) else builder.sendThrough(proxies)
+            if (network.proxies.isNotEmpty()) letJavaAnswerSocksProxies(network.proxies)
+            builder.socketFactory(outsideOnly).watchProxies()
 
             // when (preferences.dohProvider().get()) {
             //     PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
@@ -150,9 +161,4 @@ class NetworkHelper(
     val client by lazy { baseClientBuilder.build() }
 
     val cloudflareClient by lazy { client }
-}
-
-private fun proxiesFrom(settings: NetworkConfigModule, outsideOnly: OutsideOnly): ProxyForEachSite? {
-    if (settings.proxies.isEmpty()) return null
-    return ProxyForEachSite(ProxyRotation(settings.proxies, settings.rotateEvery), outsideOnly)
 }

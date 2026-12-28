@@ -10,14 +10,16 @@ val CALLING_SOURCE = ContextKey.named<Long>("calling source")
 class SourceProxies(
     private val choices: SharedPreferences,
     private val byDefault: Boolean,
-    private val pool: ProxyForEachSite?,
+    private val pool: ProxyPool,
 ) {
     val description: String
-        get() = when {
-            pool == null -> "No proxies"
-            pool.rotation.proxies.size == 1 -> "Single proxy"
-            pool.rotation.rotateEvery == null -> "Fixed proxy"
-            else -> "${pool.rotation.rotateEvery.inWholeMinutes} min"
+        get() {
+            val rotation = pool.current?.rotation ?: return "No proxies"
+            return when {
+                rotation.proxies.size == 1 -> "Single proxy"
+                rotation.rotateEvery == null -> "Fixed proxy"
+                else -> "${rotation.rotateEvery.inWholeMinutes} min"
+            }
         }
 
     @Synchronized
@@ -39,6 +41,6 @@ class SourceProxies(
         val source = context.get(CALLING_SOURCE)
         val useProxy = source?.let(::enabled) ?: byDefault
         if (!useProxy) return null
-        return pool ?: throw ProxyDown("No proxies configured")
+        return pool.current ?: throw ProxyDown("No proxies configured")
     }
 }
