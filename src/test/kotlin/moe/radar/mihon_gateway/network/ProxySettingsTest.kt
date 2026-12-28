@@ -8,6 +8,7 @@ import org.koin.test.get
 import java.net.ProxySelector
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.minutes
@@ -18,7 +19,8 @@ class ProxySettingsTest : AndroidEnvironmentTest() {
         val settings = readNetworkSettings("""proxies = ["http://a:1", "socks5://b:2"]""")
 
         assertEquals(listOf("a:1", "b:2"), settings.proxies.map { it.name })
-        assertNull(settings.rotateEvery)
+        assertFalse(settings.proxyByDefault)
+        assertEquals(720.minutes, settings.rotateEvery)
     }
 
     @Test

@@ -19,6 +19,8 @@ class NetworkConfigModule(
     )
     val rotateEvery: Duration? get() = if (rotateEveryMinutes > 0) rotateEveryMinutes.minutes else null
     val passBrowserChecks: Boolean by getConfig()
+    val proxyByDefault: Boolean by getConfig()
+    val browserScreenshots: Int by getConfig()
 
     companion object {
         fun readFrom(config: Config, environment: Map<String, String> = System.getenv()): NetworkConfigModule {

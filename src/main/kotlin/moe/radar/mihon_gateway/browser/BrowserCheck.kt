@@ -10,6 +10,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import moe.radar.mihon_gateway.network.OutsideOnly
 import moe.radar.mihon_gateway.network.ProxyServer
 import okhttp3.HttpUrl
+import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
@@ -35,8 +36,10 @@ class BrowserCheck(
     private val outsideOnly: OutsideOnly,
     private val chooseProxy: (host: String) -> ProxyServer?,
     private val longestWait: Duration = 30.seconds,
+    private val screenshots: BrowserScreenshots = BrowserScreenshots(0),
 ) {
     private data class Origin(val scheme: String, val host: String, val port: Int)
+    private data class Failure(val reason: String, val screenshot: Path?, val cause: PlaywrightException? = null)
 
     private val logger = KotlinLogging.logger {}
     private val underWay = ConcurrentHashMap<Origin, CompletableFuture<Boolean>>()
@@ -72,20 +75,41 @@ class BrowserCheck(
         }
 
     private fun passInBrowser(url: HttpUrl, userAgent: String): Boolean {
-        val outcome = CompletableFuture<Boolean>()
+        val outcome = CompletableFuture<Failure?>()
+        val start = TimeSource.Monotonic.markNow()
+        logger.info { "Browser check of ${url.host} started" }
         val browser = OwnBrowser(
             longestLife = longestWait + 1.minutes,
             chooseProxy = { chooseProxy(url.host) },
             userAgent = userAgent,
         )
         browser.open(
-            use = { page, proxy -> outcome.complete(page.pass(url, proxy)) },
+            use = { page, proxy ->
+                val failure = try {
+                    page.checkForFailure(url, proxy)?.let { Failure(it, page.capture()) }
+                } catch (error: PlaywrightException) {
+                    Failure("browser error", page.capture(), error)
+                }
+                outcome.complete(failure)
+            },
             onFailure = { outcome.completeExceptionally(it) },
         )
         try {
-            val passed = outcome.get()
-            logger.info { "Browser check of ${url.host} ${if (passed) "passed" else "did not pass"}" }
-            return passed
+            val failure = outcome.get()
+            if (failure == null) {
+                logger.info { "Browser check of ${url.host} passed" }
+                return true
+            }
+            logger.atWarn {
+                message = "Browser check of ${url.host} failed: ${failure.reason}" +
+                    (failure.screenshot?.let { " (screenshot $it)" } ?: "")
+                cause = failure.cause
+                payload = buildMap {
+                    put("durationMs", start.elapsedNow().inWholeMilliseconds)
+                    failure.screenshot?.let { put("screenshot", it.toString()) }
+                }
+            }
+            return false
         } catch (failure: ExecutionException) {
             val cause = failure.cause ?: failure
             // The browser could not be opened, or died on the way. Then the check did not pass.
@@ -97,13 +121,26 @@ class BrowserCheck(
         }
     }
 
-    private fun Page.pass(url: HttpUrl, proxy: ProxyServer?): Boolean {
+    private fun Page.capture() = screenshots.capture {
+        screenshot(Page.ScreenshotOptions().setTimeout(2_000.0))
+    }
+
+    private fun Page.checkForFailure(url: HttpUrl, proxy: ProxyServer?): String? {
         val initial = cookieStore.get(url)
         if (initial.isNotEmpty()) context().addCookies(initial.map(::toBrowser))
         try {
             if (proxy?.login != null) answerProxyRequestsFor(proxy)
-            val challenge = challengeAt(url) ?: return hasClearance(url)
-            return challenge.wentAway(this, url)
+            val response = try {
+                navigate(url.toString(), WHEN_THE_ANSWER_HAS_ARRIVED)
+            } catch (_: PlaywrightException) {
+                null
+            }
+            if (response?.isChallenge() == true) {
+                if (response.wentAway(this, url)) return null
+                return "challenge still present after $longestWait (HTTP ${response.status()})"
+            }
+            if (hasClearance(url)) return null
+            return if (response == null) "navigation failed" else "HTTP ${response.status()} without clearance"
         } finally {
             // What the site set on the way, also when the check did not pass, belongs to OkHttp too.
             cookieStore.addAll(url, context().cookies(url.toString()).map(::fromBrowser))
@@ -116,14 +153,6 @@ class BrowserCheck(
         session.givePasswordOnlyTo(proxy)
         session.on("Fetch.requestPaused") { session.send("Fetch.continueRequest", json("requestId" to it.requestId)) }
         session.send("Fetch.enable", json("handleAuthRequests" to true))
-    }
-
-    // The challenge the site gives the browser first. Null when it gives none, or when the browser could not load the address.
-    private fun Page.challengeAt(url: HttpUrl): Response? = try {
-        navigate(url.toString(), WHEN_THE_ANSWER_HAS_ARRIVED)
-            ?.takeIf { it.isChallenge() }
-    } catch (_: PlaywrightException) {
-        null
     }
 
     private fun Response.wentAway(page: Page, url: HttpUrl): Boolean {

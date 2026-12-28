@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -21,19 +22,21 @@ import moe.radar.mihon_gateway.proto.SetSourcePreferenceRequest.ValueCase
 import moe.radar.mihon_gateway.proto.Source
 import moe.radar.mihon_gateway.proto.getRequestLimitResponse
 import moe.radar.mihon_gateway.proto.listSourcesResponse
-import okhttp3.OkHttpClient
+import moe.radar.mihon_gateway.proto.sourcePreference
+import moe.radar.mihon_gateway.proto.switchPreference
 import xyz.nulldev.androidcompat.androidimpl.CustomContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 private const val NO_LIMIT = 0
+private const val PROXY_ROTATION = "gateway_proxy_rotation"
 
 class SourceCalls(
     private val index: ExtensionIndex,
     private val installed: InstalledExtensions,
     private val installer: ExtensionInstaller,
-    private val gatewaysClient: OkHttpClient,
+    private val network: NetworkHelper,
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -46,11 +49,31 @@ class SourceCalls(
     }
 
     suspend fun preferences(sourceId: Long): GetSourcePreferencesResponse {
-        val source = requireConfigurable(sourceId)
-        return logFailure { askSource(source, "preferences") { toProto(preferenceScreen(source)) } }
+        val source = installed.requireSource(sourceId)
+        val own = if (source is ConfigurableSource) {
+            logFailure { askSource(source, "preferences") { toProto(preferenceScreen(source)) } }
+        } else {
+            GetSourcePreferencesResponse.getDefaultInstance()
+        }
+        val rotation = sourcePreference {
+            key = PROXY_ROTATION
+            title = "Proxy rotation"
+            summary = network.sourceProxies.description
+            visible = true
+            switchPreference = switchPreference { currentValue = network.sourceProxies.enabled(sourceId) }
+        }
+        return own.toBuilder().addPreferences(0, rotation).build()
     }
 
     suspend fun changePreference(request: SetSourcePreferenceRequest): GetSourcePreferencesResponse {
+        if (request.key == PROXY_ROTATION) {
+            installed.requireSource(request.sourceId)
+            if (!request.hasBoolValue()) throw refused("$PROXY_ROTATION takes a boolean")
+            logFailure {
+                explainFailure(::refusedBecauseOf) { network.sourceProxies.setEnabled(request.sourceId, request.boolValue) }
+            }
+            return preferences(request.sourceId)
+        }
         val source = requireConfigurable(request.sourceId)
         val screen = logFailure { askSource(source, "preferences") { preferenceScreen(source) } }
         val preference = screen.preferences.find { it.key == request.key }
@@ -67,7 +90,7 @@ class SourceCalls(
             askSource(source, "limit") {
                 val unusedCopy = installer.newCopyOf(sourceId) as? HttpSource
                 getRequestLimitResponse {
-                    requestsPerMinute = unusedCopy?.let { findRequestLimit(it, gatewaysClient) } ?: NO_LIMIT
+                    requestsPerMinute = unusedCopy?.let { findRequestLimit(it, network.client) } ?: NO_LIMIT
                 }
             }
         }

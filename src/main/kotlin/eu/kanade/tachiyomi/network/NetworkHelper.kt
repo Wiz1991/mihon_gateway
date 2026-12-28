@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import moe.radar.mihon_gateway.browser.BrowserCheck
+import moe.radar.mihon_gateway.browser.BrowserScreenshots
 import moe.radar.mihon_gateway.config.NetworkConfigModule
 import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
 import moe.radar.mihon_gateway.network.OutsideOnly
@@ -21,6 +22,7 @@ import moe.radar.mihon_gateway.network.ProxyForEachSite
 import moe.radar.mihon_gateway.network.ProxyRotation
 import moe.radar.mihon_gateway.network.RefusedPageInterceptor
 import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
+import moe.radar.mihon_gateway.network.SourceProxies
 import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
 import moe.radar.mihon_gateway.network.sendThrough
 import moe.radar.mihon_gateway.picture.OfflineInterceptor
@@ -32,6 +34,7 @@ import xyz.nulldev.ts.config.GlobalConfigManager
 import java.net.CookieHandler
 import java.net.CookieManager
 import java.net.CookiePolicy
+import java.net.Proxy
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
@@ -58,15 +61,19 @@ class NetworkHelper(
     }
     // Tachidesk <--
 
-    val proxies: ProxyForEachSite? = proxiesFrom(GlobalConfigManager.module<NetworkConfigModule>(), outsideOnly)
+    private val network = GlobalConfigManager.module<NetworkConfigModule>()
+    val proxies: ProxyForEachSite? = proxiesFrom(network, outsideOnly)
 
-    private val browserCheck = BrowserCheck(
-        cookieStore = cookieStore,
-        outsideOnly = outsideOnly,
-        chooseProxy = { host -> proxies?.firstThatAnswers(host) },
-        longestWait = longestWaitForABrowserCheck,
+    val sourceProxies = SourceProxies(
+        context.getSharedPreferences("gateway_proxies", Context.MODE_PRIVATE),
+        network.proxyByDefault,
+        proxies,
     )
-    private val passBrowserChecks = GlobalConfigManager.module<NetworkConfigModule>().passBrowserChecks
+    private val screenshots = BrowserScreenshots(network.browserScreenshots)
+    private val directCheck = BrowserCheck(cookieStore, outsideOnly, { null }, longestWaitForABrowserCheck, screenshots)
+    private val proxyCheck = proxies?.let { pool ->
+        BrowserCheck(cookieStore, outsideOnly, pool::firstThatAnswers, longestWaitForABrowserCheck, screenshots)
+    }
 
     private val userAgent =
         MutableStateFlow(
@@ -101,9 +108,19 @@ class NetworkHelper(
             builder.addInterceptor(OfflineInterceptor())
             builder.addNetworkInterceptor(RequestedWaitInterceptor())
 
+            builder.addInterceptor { chain ->
+                val route = if (sourceProxies.forCall() == null && proxies != null) {
+                    chain.withProxy(Proxy.NO_PROXY).withSocketFactory(outsideOnly)
+                } else {
+                    chain
+                }
+                route.proceed(chain.request())
+            }
+            // Extensions find this interceptor by its class when they build their own clients.
             val protection = CloudflareInterceptor(
                 userAgent = ::defaultUserAgentProvider,
-                passBrowserCheck = if (passBrowserChecks) browserCheck::pass else { _, _ -> false },
+                passBrowserCheck = if (network.passBrowserChecks) directCheck::pass else null,
+                passProxyCheck = if (network.passBrowserChecks && proxyCheck != null) proxyCheck::pass else null,
             )
             builder.addInterceptor(protection)
             builder.addNetworkInterceptor(protection.networkInterceptor)

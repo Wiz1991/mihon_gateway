@@ -38,7 +38,9 @@ class ProxyDownTest : AndroidEnvironmentTest() {
 
     private fun networkThrough(vararg proxies: String): NetworkHelper {
         val addresses = proxies.joinToString { "\"$it\"" }
-        return withNetworkSettings("proxies = [$addresses]") { NetworkHelper(get<Application>(), outsideExceptThisMachine) }
+        return withNetworkSettings("proxies = [$addresses], proxyByDefault = true") {
+            NetworkHelper(get<Application>(), outsideExceptThisMachine)
+        }
     }
 
     private suspend fun failureOfAList(network: NetworkHelper, url: String): FailedCall = failureOf {

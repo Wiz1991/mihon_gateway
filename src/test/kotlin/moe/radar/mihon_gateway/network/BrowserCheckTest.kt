@@ -10,6 +10,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -56,6 +57,7 @@ class BrowserCheckTest {
         assertFailsWith<SiteBlockedException> { read(site) }
         time += 89_500.milliseconds
         val paused = assertFailsWith<SiteBlockedException> { read(site, "/other") }
+        assertContains(paused.message.orEmpty(), "for 1s after Cloudflare HTTP 403")
         assertEquals(1L, paused.remainingSeconds)
         assertEquals(1, site.requestCount)
         assertEquals(200, read(other))
@@ -107,11 +109,13 @@ class BrowserCheckTest {
     @Test
     fun `a page of Cloudflare's own refuses us, without a browser`() {
         val blocked = MockResponse().setResponseCode(403).setHeader("Server", "cloudflare")
+            .setHeader("CF-Ray", "0123456789abcdef-BEG")
             .setHeader("Content-Type", "text/html").setBody("<title>Attention Required! | Cloudflare</title><p>Sorry, you have been blocked</p>")
         site.enqueue(blocked)
         site.enqueue(blocked)
 
-        assertFailsWith<SiteBlockedException> { read(site) }
+        val refusal = assertFailsWith<SiteBlockedException> { read(site, "/?private=token") }
+        assertEquals("Cloudflare refused the request without a browser challenge (localhost, HTTP 403, Ray 0123456789abcdef-BEG)", refusal.message)
         assertFailsWith<SiteBlockedException> { read(site) }
         assertEquals(1, site.requestCount)
         assertTrue(askedOfTheBrowser.isEmpty())
@@ -146,7 +150,8 @@ class BrowserCheckTest {
         site.enqueue(MockResponse())
         browserPasses = true
 
-        assertFailsWith<SiteBlockedException> { read(site) }
+        val blocked = assertFailsWith<SiteBlockedException> { read(site) }
+        assertContains(blocked.message.orEmpty(), "blocked the retry")
         assertEquals(2, site.requestCount)
         time += 30.seconds
         val paused = assertFailsWith<SiteBlockedException> { read(site) }

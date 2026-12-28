@@ -1,15 +1,21 @@
 package moe.radar.mihon_gateway.browser
 
+import ch.qos.logback.classic.Level
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.SiteBlockedException
+import kotlinx.coroutines.runBlocking
+import moe.radar.mihon_gateway.test.eventsLoggedDuring
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.test.get
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit.SECONDS
+import javax.imageio.ImageIO
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -31,7 +37,13 @@ class PassBrowserCheckTest : BrowserTest() {
             else -> MockResponse().setResponseCode(403)
                 .setHeader("Server", "cloudflare")
                 .setHeader("cf-mitigated", "challenge")
-                .setBody("<html><head><title>Just a moment...</title></head><body><script>fetch('/passed').then(answer => { if (answer.ok) location.reload() })</script></body></html>")
+                .setHeader("Content-Type", "text/html")
+                .setBody("""
+                    <body style="background: #123456; color: white">
+                        <h1>Verification</h1>
+                        <script>fetch('/passed').then(answer => { if (answer.ok) location.reload() })</script>
+                    </body>
+                """.trimIndent())
         }
     }
 
@@ -43,8 +55,9 @@ class PassBrowserCheckTest : BrowserTest() {
     private fun read(address: String = page.toString()) = client.newCall(GET(address)).execute().use { it.code }
 
     @Test
-    fun `a challenge that the browser passes lets OkHttp through, with the cookies of the browser`() {
-        assertEquals(200, read())
+    fun `a challenge that the browser passes lets OkHttp through, with the cookies of the browser`() = runBlocking {
+        val events = eventsLoggedDuring { assertEquals(200, read()) }
+        assertFalse(events.any { event -> event.keyValuePairs.orEmpty().any { it.key == "screenshot" } })
         assertEquals("let-through", cookieStore.get(page).single { it.name == "cf_clearance" }.value)
     }
 
@@ -63,12 +76,22 @@ class PassBrowserCheckTest : BrowserTest() {
     }
 
     @Test
-    fun `a challenge that does not go away blocks the site and pauses it`() {
+    fun `a challenge that stays has one screenshot in the warning, even when another caller hits the pause`() = runBlocking {
         siteBehindCloudflare.letsTheBrowserPass = false
 
-        assertFailsWith<SiteBlockedException> { read() }
-        val asked = site.requestCount
-        assertFailsWith<SiteBlockedException> { read() }
-        assertEquals(asked, site.requestCount)
+        val events = eventsLoggedDuring {
+            assertFailsWith<SiteBlockedException> { read("$page?token=secret") }
+            val asked = site.requestCount
+            assertFailsWith<SiteBlockedException> { read() }
+            assertEquals(asked, site.requestCount)
+        }
+        val warning = events.single { it.keyValuePairs.orEmpty().any { field -> field.key == "screenshot" } }
+        val screenshot = Path.of(warning.keyValuePairs.single { it.key == "screenshot" }.value.toString())
+        assertEquals(Level.WARN, warning.level)
+        assertContains(warning.formattedMessage, "challenge still present")
+        assertContains(warning.formattedMessage, screenshot.toString())
+        assertFalse("secret" in warning.formattedMessage)
+        val image = ImageIO.read(screenshot.toFile())
+        assertEquals(0x123456, image.getRGB(image.width / 2, image.height / 2) and 0xffffff)
     }
 }

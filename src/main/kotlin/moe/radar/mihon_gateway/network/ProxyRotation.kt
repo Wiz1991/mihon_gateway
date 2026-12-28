@@ -7,7 +7,7 @@ import kotlin.time.Instant
 
 private val RESTS = listOf(1.minutes, 5.minutes, 15.minutes)
 
-class ProxyRotation(val proxies: List<ProxyServer>, private val rotateEvery: Duration?) {
+class ProxyRotation(val proxies: List<ProxyServer>, val rotateEvery: Duration?) {
     private class Start(val proxy: ProxyServer, val at: Instant)
 
     private class Rest(val timesInARow: Int, val until: Instant)

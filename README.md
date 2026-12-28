@@ -2,7 +2,7 @@
 
 Reads manga sites through [Mihon](https://github.com/mihonapp/mihon) extensions, and answers over gRPC. It runs the extensions on a normal JVM, with the AndroidCompat layer of [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server).
 
-It has no database. A manga is known by its source and its url. The gateway keeps only the installed extensions, their preferences, cookies and local storage.
+It has no database. A manga is known by its source and its url. The gateway keeps installed extensions, their preferences, cookies, local storage and recent screenshots of failed browser checks.
 
 ## Start it
 
@@ -103,7 +103,19 @@ Cloudflare can stop a request with a challenge, which it marks with the header `
 
 Any other 403 or 503 is the site's own answer and goes to the extension, also when Cloudflare hands it on. MangaFire, for one, answers 403 when it wants its captcha solved, and its extension handles that itself. A 403 counts as Cloudflare's only when the answer is one of Cloudflare's own pages. A 503 from Cloudflare is counted as its refusal, because a site behind Cloudflare that is simply down answers that way.
 
-`passBrowserChecks` in `server.network` turns the browser off. The gateway then refuses a challenge at once.
+Set `server.network.passBrowserChecks = false` to refuse a challenge at once.
+
+The log says when a browser check starts. If it fails, look for the warning with the same `traceId`. It gives the reason, elapsed time in `durationMs` and, when Chromium could take a screenshot, the PNG path in `screenshot`. Only the path goes to the log collector. The image may show private page content.
+
+With Docker Compose, open the file in `./data/browser-checks/` on the host. For a named volume, copy the file from the container using the path in the warning.
+
+```bash
+docker cp mihon-gateway:/home/mihon/.local/share/mihon_gateway/browser-checks/check-123.png .
+```
+
+The gateway keeps the latest 20 screenshots across all sites. Set `server.network.browserScreenshots = 0` in `server.conf` to stop new captures. Existing files remain until removed.
+
+If Cloudflare refuses a request without a challenge, no browser opens. The error gives the host, HTTP status and Cloudflare Ray ID when available. It also distinguishes a blocked retry after a successful check from a local pause. Neither produces a screenshot.
 
 ## Extensions
 
@@ -216,9 +228,16 @@ The gateway checks the initial browser address and requests for resources from s
 
 ### Proxies
 
+In Moe Radar, open **Sources → Atsumaru → Settings** and turn on **Proxy rotation**. Every source has this switch, including sources without extension settings. The choice is saved by source ID and applies to new requests immediately. Other sources stay direct, even when they use the same domain. Direct requests and proxied requests have separate Cloudflare pauses.
+
+Configure the pool once on the gateway through `PROXIES` or `server.conf` and restart the gateway. The dashboard shows the interval or the pool status. It never receives proxy addresses or credentials. With no proxies, leave the switch off. A source with the switch on returns `PROXY_DOWN` if the pool is empty or unreachable.
+
+**Upgrade** — Previously, setting `PROXIES` or `proxies` sent all requests through the pool. To keep that behavior, set `server.network.proxyByDefault = true` before upgrading. Set `rotateEveryMinutes = 0` to retain the previous fixed assignments.
+
 ```hocon
 server.network {
   proxies = ["http://user:password@proxy.example:8080", "socks5://10.0.0.7:1080"]
+  proxyByDefault = false
   rotateEveryMinutes = 720
 }
 ```
@@ -227,8 +246,10 @@ server.network {
 |---|---|
 | `proxies` | The proxies that sites are spread over. In a password, special characters are written like `%40` for `@`. A wrong address stops the start. |
 | `PROXIES` | An environment variable with the same addresses, separated by commas. It counts instead of `proxies`, unless it is empty. |
-| `rotateEveryMinutes` | After this time a site moves on to the next proxy in the list. A connection that is still open then carries one last request. 0, the default, means never. |
+| `proxyByDefault` | Whether to use the pool for sources without a saved choice and for requests outside a source call, including extension downloads. Defaults to false. |
+| `rotateEveryMinutes` | With multiple proxies a site moves on to the next one after this many minutes. Defaults to 720 (12 hours). Use 0 for a fixed proxy. A connection that is still open then carries one last request. |
 | `passBrowserChecks` | Whether a check of Cloudflare is passed in the gateway's browser. `false` refuses a challenge at once. |
+| `browserScreenshots` | Number of failed checks to keep as PNGs in `$DATA_DIR/browser-checks`. Defaults to 20. Use 0 to disable capture. |
 
 - A site keeps its proxy, so that its cookies and sessions stay together. The hosts of one domain are one site. A new site gets the proxy with the fewest sites. After a restart all sites are new.
 - A proxy that cannot be reached rests for 1 minute, then 5, then 15. Until it is back, its sites use the next one in the list.

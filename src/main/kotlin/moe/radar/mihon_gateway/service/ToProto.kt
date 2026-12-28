@@ -1,7 +1,6 @@
 package moe.radar.mihon_gateway.service
 
 import eu.kanade.tachiyomi.source.CatalogueSource
-import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SChapter.ContentAccess
@@ -57,7 +56,8 @@ fun toProto(from: CatalogueSource, running: InstalledExtension, icon: String): S
     name = from.name
     lang = from.lang
     supportsLatest = from.supportsLatest
-    isConfigurable = from is ConfigurableSource
+    // Every source has the gateway's proxy switch, even when the extension offers no settings.
+    isConfigurable = true
     isNsfw = running.release.isNsfw
     baseUrl = (from as? HttpSource)?.baseUrl.orEmpty()
     iconUrl = icon

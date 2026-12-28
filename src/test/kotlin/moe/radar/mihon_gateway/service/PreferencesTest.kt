@@ -64,8 +64,16 @@ private val LANGUAGES = sourcePreference {
     }
 }
 
-private val AS_AT_THE_START = listOf(ADDRESS, HIDE_PAID, SMALL_COVERS, QUALITY, LANGUAGES)
+private val PROXY = sourcePreference {
+    key = "gateway_proxy_rotation"
+    title = "Proxy rotation"
+    summary = "No proxies"
+    visible = true
+    switchPreference = switchPreference { currentValue = false }
+}
+private val AS_AT_THE_START = listOf(PROXY, ADDRESS, HIDE_PAID, SMALL_COVERS, QUALITY, LANGUAGES)
 private val ALL_CHANGED = listOf(
+    PROXY,
     ADDRESS.toBuilder().apply { editTextPreferenceBuilder.currentValue = "https://mirror.example" }.build(),
     HIDE_PAID.toBuilder().apply { switchPreferenceBuilder.currentValue = true }.build(),
     SMALL_COVERS.toBuilder().apply { checkBoxPreferenceBuilder.currentValue = false }.build(),

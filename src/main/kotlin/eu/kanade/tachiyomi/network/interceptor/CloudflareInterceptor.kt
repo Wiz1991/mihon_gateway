@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.network.interceptor
 
+import moe.radar.mihon_gateway.network.ProxyForEachSite
 import moe.radar.mihon_gateway.network.RequestedWait
 import moe.radar.mihon_gateway.network.noteIfRefused
 import okhttp3.HttpUrl
@@ -7,6 +8,7 @@ import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
 import java.net.ProtocolException
+import java.net.Proxy
 import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -17,6 +19,7 @@ import kotlin.time.TimeSource
 private const val FORBIDDEN = 403
 private const val UNAVAILABLE = 503
 private const val MOST_BYTES_READ = 64L * 1024
+private val RAY_ID = Regex("[0-9a-fA-F]{16}(-[A-Z]{3})?")
 private val CLOUDFLARE_PAGES = listOf("cdn-cgi/challenge-platform/h/", "Attention Required! | Cloudflare", "you have been blocked")
 
 /**
@@ -26,29 +29,32 @@ private val CLOUDFLARE_PAGES = listOf("cdn-cgi/challenge-platform/h/", "Attentio
  */
 class CloudflareInterceptor(
     private val userAgent: () -> String,
-    private val passBrowserCheck: (url: HttpUrl, userAgent: String) -> Boolean,
+    private val passBrowserCheck: ((url: HttpUrl, userAgent: String) -> Boolean)?,
     private val time: TimeSource = TimeSource.Monotonic,
+    private val passProxyCheck: ((url: HttpUrl, userAgent: String) -> Boolean)? = null,
 ) : Interceptor {
     private enum class Answer {
         CHALLENGE,
         REFUSAL,
     }
 
-    private data class Origin(val scheme: String, val host: String, val port: Int)
+    private data class Origin(val scheme: String, val host: String, val port: Int, val proxied: Boolean)
     private data class Pause(val status: Int, val until: TimeMark)
 
     private val pauses = mutableMapOf<Origin, Pause>()
-    private fun HttpUrl.origin() = Origin(scheme, host, port)
+    private fun HttpUrl.origin(proxied: Boolean) = Origin(scheme, host, port, proxied)
+    private fun Interceptor.Chain.proxied() = proxy != Proxy.NO_PROXY && proxySelector is ProxyForEachSite
 
     // Check again just before sending. Redirects and calls queued by an extension can reach a paused site.
     val networkInterceptor = Interceptor { chain ->
-        checkPause(chain.request().url)
+        checkPause(chain.request().url.origin(chain.proxied()))
         chain.proceed(chain.request())
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        checkPause(request.url)
+        val proxied = chain.proxied()
+        checkPause(request.url.origin(proxied))
 
         val answer = chain.proceed(request)
         val stopped = answer.stoppedByCloudflare()
@@ -56,24 +62,30 @@ class CloudflareInterceptor(
 
         val wait = RequestedWait().apply { note(answer) }.seconds?.seconds ?: 1.minutes
         var status = answer.code
-        var refusedBy = answer.request.url
+        var refusal = answer
         noteIfRefused(answer)
         answer.close()
 
-        if (stopped == Answer.CHALLENGE && passBrowserCheck(request.url, request.header("User-Agent") ?: userAgent())) {
-            val again = chain.proceed(request)
-            when (again.stoppedByCloudflare()) {
-                null -> return again
-                Answer.REFUSAL -> status = again.code
-                Answer.CHALLENGE -> Unit
+        val check = if (proxied) passProxyCheck else passBrowserCheck
+        val reason = when {
+            stopped == Answer.REFUSAL -> "Cloudflare refused the request without a browser challenge"
+            check == null -> "Cloudflare challenged the request with browser checks disabled"
+            !check(request.url, request.header("User-Agent") ?: userAgent()) -> "Cloudflare browser check failed"
+            else -> {
+                val again = chain.proceed(request)
+                val second = again.stoppedByCloudflare() ?: return again
+                if (second == Answer.REFUSAL) status = again.code
+                refusal = again
+                noteIfRefused(again)
+                again.close()
+                "Cloudflare blocked the retry after the browser check passed"
             }
-            refusedBy = again.request.url
-            noteIfRefused(again)
-            again.close()
         }
 
-        pause(refusedBy, status, wait)
-        throw SiteBlockedException("The site's protection stopped us", status)
+        val refusedBy = refusal.request.url
+        val ray = refusal.header("cf-ray")?.takeIf(RAY_ID::matches)?.let { ", Ray $it" }.orEmpty()
+        pause(refusedBy.origin(proxied), status, wait)
+        throw SiteBlockedException("$reason (${refusedBy.host}, HTTP ${refusal.code}$ray)", status)
     }
 
     private fun Response.stoppedByCloudflare(): Answer? {
@@ -98,9 +110,8 @@ class CloudflareInterceptor(
     }
 
     @Synchronized
-    private fun pause(url: HttpUrl, status: Int, wait: Duration) {
+    private fun pause(origin: Origin, status: Int, wait: Duration) {
         pauses.values.removeAll { it.until.hasPassedNow() }
-        val origin = url.origin()
         val previous = pauses[origin]
         if (previous == null || -previous.until.elapsedNow() < wait) {
             pauses[origin] = Pause(status, time.markNow() + wait)
@@ -108,8 +119,7 @@ class CloudflareInterceptor(
     }
 
     @Synchronized
-    private fun checkPause(url: HttpUrl) {
-        val origin = url.origin()
+    private fun checkPause(origin: Origin) {
         val pause = pauses[origin] ?: return
         val left = -pause.until.elapsedNow()
         if (left <= Duration.ZERO) {
@@ -117,7 +127,7 @@ class CloudflareInterceptor(
             return
         }
         val seconds = ceil(left / 1.seconds).toLong()
-        throw SiteBlockedException("Paused after a browser check", pause.status, seconds)
+        throw SiteBlockedException("Paused ${origin.host} for ${seconds}s after Cloudflare HTTP ${pause.status}", pause.status, seconds)
     }
 
     private companion object {

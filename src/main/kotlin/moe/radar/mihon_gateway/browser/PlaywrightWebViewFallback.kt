@@ -8,6 +8,7 @@ import com.microsoft.playwright.Page
 import com.microsoft.playwright.PlaywrightException
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.opentelemetry.context.Context
 import kotlinx.coroutines.CancellationException
 import moe.radar.mihon_gateway.network.LeadsInside
 import moe.radar.mihon_gateway.network.ProxyDown
@@ -33,8 +34,9 @@ class PlaywrightWebViewFallback(
     private val network = get<NetworkHelper>()
     private val address = document.url.toHttpUrlOrNull()
     private val webViewThread = Handler(Looper.myLooper())
+    private val caller = Context.current()
     private val browser = OwnBrowser(chooseProxy = {
-        network.proxies?.firstThatAnswers(address?.host ?: "inline.invalid")
+        network.sourceProxies.forCall(caller)?.firstThatAnswers(address?.host ?: "inline.invalid")
     })
 
     @Volatile

@@ -115,7 +115,7 @@ class PreferenceScreenTest : AndroidEnvironmentTest() {
             screen.addPreference(Preference(screen.context).apply { key = "a kind without a value" })
         }
 
-        assertEquals(listOf("hide_paid"), shownKeys(gatewayWith(source), source.id))
+        assertEquals(listOf("gateway_proxy_rotation", "hide_paid"), shownKeys(gatewayWith(source), source.id))
     }
 
     @Test
@@ -127,7 +127,8 @@ class PreferenceScreenTest : AndroidEnvironmentTest() {
     }
 
     @Test
-    fun `a source without preferences refuses to show them`() = runBlocking<Unit> {
-        assertEquals("REFUSED", failureToShow(FakeSource()).reason)
+    fun `a source without extension preferences still has the gateway proxy switch`() = runBlocking<Unit> {
+        val source = FakeSource()
+        assertEquals(listOf("gateway_proxy_rotation"), shownKeys(gatewayWith(source), source.id))
     }
 }

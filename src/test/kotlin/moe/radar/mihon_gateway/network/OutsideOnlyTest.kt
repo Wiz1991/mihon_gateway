@@ -37,7 +37,7 @@ class OutsideOnlyTest : AndroidEnvironmentTest() {
     private fun network(outsideOnly: OutsideOnly = OutsideOnly()) = NetworkHelper(get<Application>(), outsideOnly)
 
     private fun clientThrough(proxy: String): OkHttpClient =
-        withNetworkSettings("""proxies = ["$proxy"]""") { network() }.client
+        withNetworkSettings("""proxies = ["$proxy"], proxyByDefault = true""") { network() }.client
 
     private fun OkHttpClient.ask(address: String): Int = newCall(GET(address)).execute().use { it.code }
 

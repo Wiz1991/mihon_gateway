@@ -8,6 +8,7 @@ import io.opentelemetry.extension.kotlin.asContextElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.extension.InstalledExtensions
+import moe.radar.mihon_gateway.network.CALLING_SOURCE
 import moe.radar.mihon_gateway.network.RefusedPage
 import moe.radar.mihon_gateway.network.RequestedWait
 import moe.radar.mihon_gateway.telemetry.withSpan
@@ -31,7 +32,8 @@ suspend fun <T> askSource(
         logFields = mapOf("sourceId" to source.id.toString(), "sourceName" to source.name),
     ) {
         explainFailure(explain = { siteFailure(it, source, reasonWhenGone, requestedWait, refusedPage) }) {
-            withContext(threadsThatExtensionsMayBlock + Context.current().with(requestedWait).with(refusedPage).asContextElement()) { ask() }
+            val context = Context.current().with(CALLING_SOURCE, source.id).with(requestedWait).with(refusedPage)
+            withContext(threadsThatExtensionsMayBlock + context.asContextElement()) { ask() }
         }
     }
 }

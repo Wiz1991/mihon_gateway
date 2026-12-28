@@ -45,7 +45,9 @@ class BrowserBehindProxyTest : BrowserTest() {
 
     private fun goThrough(vararg proxies: String): NetworkHelper {
         val addresses = proxies.joinToString { "\"$it\"" }
-        val network = withNetworkSettings("proxies = [$addresses]") { NetworkHelper(get<Application>(), outsideExceptThisMachine) }
+        val network = withNetworkSettings("proxies = [$addresses], proxyByDefault = true") {
+            NetworkHelper(get<Application>(), outsideExceptThisMachine)
+        }
         getKoin().declare(network)
         return network
     }

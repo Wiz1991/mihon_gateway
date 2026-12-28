@@ -86,6 +86,7 @@ private class LeaveFormerProxyInterceptor(private val proxies: ProxyForEachSite)
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val proxyInUse = chain.connection()!!.route().proxy
+        if (proxyInUse == Proxy.NO_PROXY) return chain.proceed(request)
         val proxyOfTheSite = proxies.rotation.proxyFor(request.url.host, proxies.clock.now())
         if (proxyOfTheSite == null || proxyOfTheSite.javaProxy == proxyInUse) return chain.proceed(request)
         val lastOnThisConnection = request.newBuilder().header("Connection", "close").build()
