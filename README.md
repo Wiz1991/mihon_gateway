@@ -52,7 +52,7 @@ An empty field means that the extension did not say.
 
 | Field | Meaning |
 |---|---|
-| `memo` | The extension's own notes, a JSON object. Send it back with the next request for the same manga or chapter. Some extensions cannot work without it. |
+| `memo` | The extension's own notes, a JSON object. Send it back with the next request for the same manga or chapter. Some extensions cannot work without it. What a manga's memo says about its chapters is not handed to the extension, because it would then answer only that nothing is new. |
 | `Manga.status` | `UNKNOWN`, `ONGOING`, `COMPLETED`, `LICENSED`, `PUBLISHING_FINISHED`, `CANCELLED` or `ON_HIATUS` |
 | `Manga.tracker_ids` | The manga's id on `anilist`, `myanimelist`, `mangaupdates`, `mangabaka` and others, written the way the extension writes it |
 | `Manga.content_rating` | `everyone`, `teen`, `mature` or `adults` |
