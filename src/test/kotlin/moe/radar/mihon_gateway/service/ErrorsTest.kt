@@ -19,6 +19,7 @@ import moe.radar.mihon_gateway.test.thrownWhenGivenUp
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.lang.reflect.InvocationTargetException
+import java.net.ProtocolException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -47,6 +48,7 @@ class ErrorsTest : AndroidEnvironmentTest() {
             Case(404, "SITE_NOT_FOUND", "the manga's page is gone"),
             Case(410, "SITE_NOT_FOUND", "the manga's page is gone for good"),
             Case(429, "SITE_RATE_LIMITED", "we ask too often"),
+            Case(451, "SITE_NOT_FOUND", "the site may not show the manga in our country"),
             Case(500, "SITE_DOWN", "the site has a fault"),
             Case(503, "SITE_DOWN", "the site is overloaded"),
         )
@@ -61,6 +63,27 @@ class ErrorsTest : AndroidEnvironmentTest() {
     @Test
     fun `only the manga's own page can be not found`() = runBlocking<Unit> {
         assertEquals("UNREADABLE", failureWhenListThrows(HttpException(404)).reason)
+    }
+
+    @Test
+    fun `a page that has no manga for us is not found, also when only the extension's words say so`() = runBlocking<Unit> {
+        val failures = listOf(
+            ProtocolException("Too many follow-up requests: 21"),
+            Exception("Series not found"),
+            Exception("Manga not found."),
+            RuntimeException(Exception("Novels are not supported")),
+        )
+        for (failure in failures) {
+            assertEquals("SITE_NOT_FOUND", failureWhenReadThrows(failure).reason, "$failure")
+            assertEquals("UNREADABLE", failureWhenListThrows(failure).reason, "$failure, but in a list")
+        }
+    }
+
+    @Test
+    fun `other words about something that is missing do not mean that the manga is gone`() = runBlocking<Unit> {
+        for (words in listOf("Chapter list not found", "Series not found in the answer, open WebView", "Token not found")) {
+            assertEquals("UNREADABLE", failureWhenReadThrows(Exception(words)).reason, words)
+        }
     }
 
     @Test
