@@ -86,7 +86,7 @@ A failed call carries a `google.rpc.ErrorInfo` with the domain `mihon-gateway`.
 |---|---|
 | `SITE_RATE_LIMITED` | The site asked us to slow down. |
 | `SITE_BLOCKED` | The site refused us, or Cloudflare stopped us and its check did not pass in our browser. The gateway solves no captcha. |
-| `SITE_NOT_FOUND` | The page of the manga or the chapter is gone (404 or 410). |
+| `SITE_NOT_FOUND` | The page of the manga or the chapter is gone or not for us: 404, 410, 451 (not in our country), redirects without an end, or an extension that says "Series not found" or "Novels are not supported". |
 | `SITE_DOWN` | The site did not answer, or not in time, or answered with a server error. Or its address leads into our own network. |
 | `PROXY_DOWN` | None of our proxies can be reached, or the site's HTTP proxy refused our password. The site was not asked, and is not to blame. |
 | `UNREADABLE` | The extension could not make sense of what the site sent, or could not run here, or stopped with words of its own. Also an image above 32 MB. |

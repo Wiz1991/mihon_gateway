@@ -17,10 +17,17 @@ import moe.radar.mihon_gateway.network.RefusedPage
 import moe.radar.mihon_gateway.network.RequestedWait
 import moe.radar.mihon_gateway.telemetry.reasonInWords
 import java.io.IOException
+import java.net.ProtocolException
 import com.google.protobuf.Any as ProtoAny
 import com.google.rpc.Status as ProtoStatus
 
 private val logger = KotlinLogging.logger {}
+
+// How extensions say that a page has no manga for us. They have no error of their own for it, only words.
+private val WORDS_WHEN_GONE = listOf(
+    Regex("(series|manga|comic|title) not found", RegexOption.IGNORE_CASE),
+    Regex("novels are not supported", RegexOption.IGNORE_CASE),
+)
 
 enum class FailureReason(val code: Status.Code) {
     SITE_RATE_LIMITED(Status.Code.RESOURCE_EXHAUSTED),
@@ -71,6 +78,7 @@ fun siteFailure(
     val reason = when {
         blocked != null -> FailureReason.SITE_BLOCKED
         httpStatus != null -> reasonFor(httpStatus, reasonWhenGone)
+        causes.any(::meansGone) -> reasonWhenGone
         causes.any(::meansNoAnswer) -> FailureReason.SITE_DOWN
         else -> FailureReason.UNREADABLE
     }
@@ -95,10 +103,16 @@ private fun firstMessage(causes: List<Throwable>): String =
 private fun reasonFor(httpStatus: Int, reasonWhenGone: FailureReason): FailureReason = when (httpStatus) {
     429 -> FailureReason.SITE_RATE_LIMITED
     401, 403 -> FailureReason.SITE_BLOCKED
-    404, 410 -> reasonWhenGone
+    404, 410, 451 -> reasonWhenGone
     in 500..599 -> FailureReason.SITE_DOWN
     else -> FailureReason.UNREADABLE
 }
+
+private fun meansGone(cause: Throwable): Boolean =
+    redirectsForever(cause) || WORDS_WHEN_GONE.any { it.matches(cause.message.orEmpty().trim().trimEnd('.')) }
+
+private fun redirectsForever(cause: Throwable): Boolean =
+    cause is ProtocolException && cause.message.orEmpty().startsWith("Too many follow-up requests")
 
 private fun meansNoAnswer(cause: Throwable): Boolean = when {
     cause is TimeoutCancellationException -> true
