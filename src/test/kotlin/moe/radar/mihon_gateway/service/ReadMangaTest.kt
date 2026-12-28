@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import moe.radar.mihon_gateway.proto.Manga
@@ -70,6 +71,21 @@ class ReadMangaTest : AndroidEnvironmentTest() {
         gatewayWith(source).service.readManga(request(source, memo = """{"id":7}"""))
 
         assertEquals(buildJsonObject { put("id", 7) }, received.memo)
+    }
+
+    @Test
+    fun `an extension that only answers what is new still answers all chapters`() = runBlocking<Unit> {
+        val seen = buildJsonObject { put("titleId", "waojd"); put("chapterEditions", "68") }
+        val source = FakeSource(read = { asked ->
+            assertEquals(JsonPrimitive("waojd"), asked.memo["titleId"])
+            val isUnchanged = asked.memo["chapterEditions"] == seen["chapterEditions"]
+            SMangaUpdate(asked.apply { memo = seen }, if (isUnchanged) emptyList() else listOf(chapter("/1")))
+        })
+
+        val answer = gatewayWith(source).service.readManga(request(source, memo = seen.toString()))
+
+        assertEquals(listOf("/1"), answer.chaptersList.map { it.url })
+        assertEquals(seen.toString(), answer.manga.memo)
     }
 
     @Test

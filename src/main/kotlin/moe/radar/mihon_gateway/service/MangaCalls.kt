@@ -79,7 +79,7 @@ class MangaCalls(private val installed: InstalledExtensions, private val places:
         val asked = SManga.create().apply {
             url = request.mangaUrl
             title = request.mangaTitle
-            memo = parseMemo(request.memo)
+            memo = parseMemo(request.memo).withoutChapterNotes()
         }
         return places.askSourceUnlessBusy(source, "read", reasonWhenGone = FailureReason.SITE_NOT_FOUND) {
             val votes = GroupVotes()
