@@ -17,6 +17,7 @@ import moe.radar.mihon_gateway.browser.BrowserCheck
 import moe.radar.mihon_gateway.browser.BrowserScreenshots
 import moe.radar.mihon_gateway.config.NetworkConfigModule
 import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
+import moe.radar.mihon_gateway.network.GroupVotesInterceptor
 import moe.radar.mihon_gateway.network.OutsideOnly
 import moe.radar.mihon_gateway.network.ProxyDown
 import moe.radar.mihon_gateway.network.ProxyPool
@@ -112,6 +113,7 @@ class NetworkHelper(
             val tracing = SiteRequestTracing(proxyPool)
             builder.eventListenerFactory(tracing).addInterceptor(tracing)
             builder.addInterceptor(FreshAnswersInterceptor())
+            builder.addInterceptor(GroupVotesInterceptor())
             builder.addInterceptor(OfflineInterceptor())
             builder.addNetworkInterceptor(RequestedWaitInterceptor())
 
