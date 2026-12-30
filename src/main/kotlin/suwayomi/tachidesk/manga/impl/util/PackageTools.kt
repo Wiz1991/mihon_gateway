@@ -30,24 +30,17 @@ object PackageTools {
 
     const val EXTENSION_FEATURE = "tachiyomi.extension"
     const val METADATA_SOURCE_CLASS = "tachiyomi.extension.class"
-    const val METADATA_SOURCE_FACTORY = "tachiyomi.extension.factory"
     const val METADATA_NSFW = "tachiyomi.extension.nsfw"
-    const val LIB_VERSION_MIN = 1.3
-    const val LIB_VERSION_MAX = 1.6
 
     /** A modified version of `xyz.nulldev.androidcompat.pm.InstalledPackage.info` */
     fun getPackageInfo(apkFilePath: String): PackageInfo {
         val apk = File(apkFilePath)
         return ApkParsers.getMetaInfo(apk).toPackageInfo(apk).apply {
-            val parsed = ApkFile(apk)
-            val dbFactory = DocumentBuilderFactory.newInstance()
-            val dBuilder = dbFactory.newDocumentBuilder()
+            val manifest = ApkFile(apk).use { it.manifestXml }
             val doc =
-                parsed.manifestXml.byteInputStream().use {
-                    dBuilder.parse(it)
+                manifest.byteInputStream().use {
+                    DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
                 }
-
-            logger.trace { parsed.manifestXml }
 
             applicationInfo.metaData =
                 Bundle().apply {

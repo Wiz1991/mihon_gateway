@@ -85,6 +85,18 @@ class BrowserCheckTest {
     }
 
     @Test
+    fun `the pause lasts as long as the retry asked for`() {
+        site.enqueue(challenge())
+        site.enqueue(challenge().setHeader("Retry-After", "300"))
+        browserPasses = true
+
+        assertFailsWith<SiteBlockedException> { read(site) }
+
+        time += 299.seconds
+        assertEquals(1L, assertFailsWith<SiteBlockedException> { read(site) }.remainingSeconds)
+    }
+
+    @Test
     fun `an ordinary forbidden page does not pause the whole site`() {
         site.enqueue(MockResponse().setResponseCode(403))
         site.enqueue(MockResponse())

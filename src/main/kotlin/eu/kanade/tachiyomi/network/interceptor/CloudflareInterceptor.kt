@@ -18,6 +18,7 @@ import kotlin.time.TimeSource
 
 private const val FORBIDDEN = 403
 private const val UNAVAILABLE = 503
+private val PAUSE_WITHOUT_RETRY_AFTER = 1.minutes
 private const val MOST_BYTES_READ = 64L * 1024
 private val RAY_ID = Regex("[0-9a-fA-F]{16}(-[A-Z]{3})?")
 private val CLOUDFLARE_PAGES = listOf("cdn-cgi/challenge-platform/h/", "Attention Required! | Cloudflare", "you have been blocked")
@@ -56,36 +57,39 @@ class CloudflareInterceptor(
         val proxied = chain.proxied()
         checkPause(request.url.origin(proxied))
 
-        val answer = chain.proceed(request)
-        val stopped = answer.stoppedByCloudflare()
-        if (stopped == null) return answer
+        val first = chain.proceed(request)
+        val stop = first.stoppedByCloudflare() ?: return first
+        val wait = RequestedWait()
+        discard(first, wait)
 
-        val wait = RequestedWait().apply { note(answer) }.seconds?.seconds ?: 1.minutes
-        var status = answer.code
-        var refusal = answer
-        noteIfRefused(answer)
-        answer.close()
-
-        val check = if (proxied) passProxyCheck else passBrowserCheck
-        val reason = when {
-            stopped == Answer.REFUSAL -> "Cloudflare refused the request without a browser challenge"
-            check == null -> "Cloudflare challenged the request with browser checks disabled"
-            !check(request.url, request.header("User-Agent") ?: userAgent()) -> "Cloudflare browser check failed"
-            else -> {
-                val again = chain.proceed(request)
-                val second = again.stoppedByCloudflare() ?: return again
-                if (second == Answer.REFUSAL) status = again.code
-                refusal = again
-                noteIfRefused(again)
-                again.close()
-                "Cloudflare blocked the retry after the browser check passed"
-            }
+        val passCheck = if (proxied) passProxyCheck else passBrowserCheck
+        if (stop == Answer.REFUSAL) {
+            throw pauseAfter(first, proxied, wait, "Cloudflare refused the request without a browser challenge")
+        }
+        if (passCheck == null) {
+            throw pauseAfter(first, proxied, wait, "Cloudflare challenged the request with browser checks disabled")
+        }
+        if (!passCheck(request.url, request.header("User-Agent") ?: userAgent())) {
+            throw pauseAfter(first, proxied, wait, "Cloudflare browser check failed")
         }
 
-        val refusedBy = refusal.request.url
+        val second = chain.proceed(request)
+        if (second.stoppedByCloudflare() == null) return second
+        discard(second, wait)
+        throw pauseAfter(second, proxied, wait, "Cloudflare blocked the retry after the browser check passed")
+    }
+
+    private fun discard(refusal: Response, wait: RequestedWait) {
+        wait.note(refusal)
+        noteIfRefused(refusal)
+        refusal.close()
+    }
+
+    private fun pauseAfter(refusal: Response, proxied: Boolean, wait: RequestedWait, reason: String): SiteBlockedException {
+        val url = refusal.request.url
         val ray = refusal.header("cf-ray")?.takeIf(RAY_ID::matches)?.let { ", Ray $it" }.orEmpty()
-        pause(refusedBy.origin(proxied), status, wait)
-        throw SiteBlockedException("$reason (${refusedBy.host}, HTTP ${refusal.code}$ray)", status)
+        pause(url.origin(proxied), refusal.code, wait.seconds?.seconds ?: PAUSE_WITHOUT_RETRY_AFTER)
+        return SiteBlockedException("$reason (${url.host}, HTTP ${refusal.code}$ray)", refusal.code)
     }
 
     private fun Response.stoppedByCloudflare(): Answer? {
@@ -99,7 +103,7 @@ class CloudflareInterceptor(
     private fun Response.servedByCloudflare(): Boolean = header("Server")?.lowercase() in CLOUDFLARE
 
     private fun Response.isOneOfCloudflaresPages(): Boolean {
-        val type = body?.contentType()?.subtype ?: return false
+        val type = body.contentType()?.subtype ?: return false
         if (READABLE.none(type::contains)) return false
         return try {
             val start = peekBody(MOST_BYTES_READ).string()
