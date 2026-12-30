@@ -18,7 +18,7 @@ class ProxyPool(
     private val outsideOnly: OutsideOnly,
     private val file: Path,
 ) : ProxyUse {
-    private var imported = if (Files.notExists(file)) emptyMap() else parse(Files.readString(file))
+    private var imported = readFile()
 
     @Volatile
     var current = selector(imported.values)
@@ -48,6 +48,12 @@ class ProxyPool(
     private fun selector(additions: Collection<ProxyServer>): ProxyForEachSite? {
         val all = configured + additions
         return if (all.isEmpty()) null else ProxyForEachSite(ProxyRotation(all, rotateEvery), outsideOnly)
+    }
+
+    private fun readFile(): Map<String, ProxyServer> {
+        if (Files.notExists(file)) return emptyMap()
+        val notInTheSettings = Files.readAllLines(file).filter { line -> configured.none { "$line:".startsWith("${it.name}:") } }
+        return parse(notInTheSettings.joinToString("\n"))
     }
 
     private fun save(next: Map<String, ProxyServer>): List<String> {

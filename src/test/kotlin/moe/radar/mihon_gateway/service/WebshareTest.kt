@@ -129,6 +129,16 @@ class WebshareTest : AndroidEnvironmentTest() {
     }
 
     @Test
+    fun `an imported proxy that is now in the settings does not stop the start`() {
+        network().proxyPool.add("1.1.1.1:80:u:p\n1.1.1.1:8080:u:p")
+
+        val restarted = withNetworkSettings("""proxies = ["http://1.1.1.1:80"]""") { network() }
+
+        assertEquals(listOf("1.1.1.1:8080"), restarted.proxyPool.addresses())
+        assertEquals(listOf("1.1.1.1:80", "1.1.1.1:8080"), restarted.proxies!!.rotation.proxies.map { it.name })
+    }
+
+    @Test
     fun `a failed save leaves the current pool alone`() = runBlocking<Unit> {
         val network = network()
         Files.createDirectory(file)

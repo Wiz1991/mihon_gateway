@@ -33,7 +33,7 @@ class OwnBrowser(
     fun open(
         use: suspend (Page, ProxyServer?) -> Unit,
         onFailure: suspend (Exception) -> Unit,
-    ) {
+    ): Job {
         val life = CoroutineScope(onlyThreadThatMayUseIt + untilClosed).launch {
             try {
                 val proxy = chooseProxy()
@@ -53,6 +53,7 @@ class OwnBrowser(
             }
         }
         life.invokeOnCompletion { onlyThreadThatMayUseIt.close() }
+        return life
     }
 
     fun <T> ask(question: () -> T): T = runBlocking(onlyThreadThatMayUseIt) { question() }

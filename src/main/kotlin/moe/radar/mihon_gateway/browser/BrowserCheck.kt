@@ -67,7 +67,7 @@ class BrowserCheck(
         }
     }
 
-    private fun await(result: CompletableFuture<Boolean>): Boolean =
+    private fun <T> await(result: CompletableFuture<T>): T =
         try {
             result.get()
         } catch (failure: ExecutionException) {
@@ -75,50 +75,51 @@ class BrowserCheck(
         }
 
     private fun passInBrowser(url: HttpUrl, userAgent: String): Boolean {
-        val outcome = CompletableFuture<Failure?>()
         val start = TimeSource.Monotonic.markNow()
         logger.info { "Browser check of ${url.host} started" }
+        val failure = try {
+            findFailureInBrowser(url, userAgent)
+        } catch (browserDied: PlaywrightException) {
+            logger.warn(browserDied) { "Browser check of ${url.host} could not be made" }
+            return false
+        }
+        if (failure == null) logger.info { "Browser check of ${url.host} passed" } else warn(url, failure, start.elapsedNow())
+        return failure == null
+    }
+
+    private fun findFailureInBrowser(url: HttpUrl, userAgent: String): Failure? {
+        val outcome = CompletableFuture<Failure?>()
         val browser = OwnBrowser(
             longestLife = longestWait + 1.minutes,
             chooseProxy = { chooseProxy(url.host) },
             userAgent = userAgent,
         )
-        browser.open(
-            use = { page, proxy ->
-                val failure = try {
-                    page.checkForFailure(url, proxy)?.let { Failure(it, page.capture()) }
-                } catch (error: PlaywrightException) {
-                    Failure("browser error", page.capture(), error)
-                }
-                outcome.complete(failure)
-            },
+        val life = browser.open(
+            use = { page, proxy -> outcome.complete(page.findFailure(url, proxy)) },
             onFailure = { outcome.completeExceptionally(it) },
         )
+        life.invokeOnCompletion { outcome.completeExceptionally(it ?: IllegalStateException("The browser closed without a result")) }
         try {
-            val failure = outcome.get()
-            if (failure == null) {
-                logger.info { "Browser check of ${url.host} passed" }
-                return true
-            }
-            logger.atWarn {
-                message = "Browser check of ${url.host} failed: ${failure.reason}" +
-                    (failure.screenshot?.let { " (screenshot $it)" } ?: "")
-                cause = failure.cause
-                payload = buildMap {
-                    put("durationMs", start.elapsedNow().inWholeMilliseconds)
-                    failure.screenshot?.let { put("screenshot", it.toString()) }
-                }
-            }
-            return false
-        } catch (failure: ExecutionException) {
-            val cause = failure.cause ?: failure
-            // The browser could not be opened, or died on the way. Then the check did not pass.
-            if (cause !is PlaywrightException) throw cause
-            logger.warn(cause) { "Browser check of ${url.host} could not be made" }
-            return false
+            return await(outcome)
         } finally {
             browser.close()
         }
+    }
+
+    private fun warn(url: HttpUrl, failure: Failure, duration: Duration) = logger.atWarn {
+        message = "Browser check of ${url.host} failed: ${failure.reason}" +
+            (failure.screenshot?.let { " (screenshot $it)" } ?: "")
+        cause = failure.cause
+        payload = buildMap {
+            put("durationMs", duration.inWholeMilliseconds)
+            failure.screenshot?.let { put("screenshot", it.toString()) }
+        }
+    }
+
+    private fun Page.findFailure(url: HttpUrl, proxy: ProxyServer?): Failure? = try {
+        checkForFailure(url, proxy)?.let { Failure(it, capture()) }
+    } catch (error: PlaywrightException) {
+        Failure("browser error", capture(), error)
     }
 
     private fun Page.capture() = screenshots.capture {

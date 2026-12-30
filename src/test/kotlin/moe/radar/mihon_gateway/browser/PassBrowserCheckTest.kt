@@ -6,11 +6,13 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.SiteBlockedException
 import kotlinx.coroutines.runBlocking
 import moe.radar.mihon_gateway.test.eventsLoggedDuring
+import moe.radar.mihon_gateway.test.outsideExceptThisMachine
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.koin.test.get
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit.SECONDS
@@ -73,6 +75,14 @@ class PassBrowserCheckTest : BrowserTest() {
         assertTrue("\"Chromium\";v=\"120\"" in hints, hints)
         assertEquals("\"Windows\"", ofTheBrowser.getHeader("sec-ch-ua-platform"))
         assertNull(ofTheBrowser.getHeader("Cookie"))
+    }
+
+    @Test
+    @Timeout(20)
+    fun `a browser that cannot run fails the check instead of waiting forever`() {
+        val check = BrowserCheck(cookieStore, outsideExceptThisMachine, chooseProxy = { throw NoClassDefFoundError("playwright") })
+
+        assertFailsWith<NoClassDefFoundError> { check.pass(page, "gateway") }
     }
 
     @Test
