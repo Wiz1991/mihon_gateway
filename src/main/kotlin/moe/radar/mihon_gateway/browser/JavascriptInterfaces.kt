@@ -6,7 +6,7 @@ import com.microsoft.playwright.Page
 private val JAVASCRIPT_INTERFACE =
     Class.forName("android.webkit.JavascriptInterface").asSubclass(Annotation::class.java)
 
-fun Page.letScriptsCall(target: Any, name: String) {
+fun Page.exposeJavascriptInterface(target: Any, name: String) {
     val methods = target.javaClass.methods.filter { it.isAnnotationPresent(JAVASCRIPT_INTERFACE) }
     if (methods.isEmpty()) return
 

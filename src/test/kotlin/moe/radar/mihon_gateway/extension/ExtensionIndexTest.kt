@@ -21,23 +21,23 @@ class ExtensionIndexTest : AndroidEnvironmentTest() {
     @Test
     fun `an index that is young enough is not read again`() = runBlocking<Unit> {
         repository.offer(ASURA)
-        index.refreshWhenOld()
+        index.refreshIfStale()
 
         repository.offer(FLAME)
-        index.refreshWhenOld()
+        index.refreshIfStale()
 
         assertEquals(listOf(ASURA.packageName), offered())
     }
 
     @Test
     fun `after a failure the list does not wait for the repository again, but an installation does`() = runBlocking<Unit> {
-        index.refreshUnlessItJustFailed()
+        index.refreshUnlessJustFailed()
         repository.offer(ASURA)
 
-        index.refreshUnlessItJustFailed()
+        index.refreshUnlessJustFailed()
         assertEquals(emptyList(), offered())
 
-        index.refreshWhenOld()
+        index.refreshIfStale()
         assertEquals(listOf(ASURA.packageName), offered())
     }
 }

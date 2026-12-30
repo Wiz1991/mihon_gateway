@@ -10,7 +10,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.opentelemetry.context.Context
 import kotlinx.coroutines.CancellationException
-import moe.radar.mihon_gateway.network.LeadsInside
+import moe.radar.mihon_gateway.network.PrivateAddressException
 import moe.radar.mihon_gateway.network.ProxyDown
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koin.core.component.KoinComponent
@@ -18,11 +18,11 @@ import org.koin.core.component.get
 import xyz.nulldev.androidcompat.webkit.BrowserPage
 import xyz.nulldev.androidcompat.webkit.WebDocument
 
-private const val LONGEST_SCRIPT_MS = 20_000
-private const val ANSWER_TO_SCRIPT_AS_ANDROID_GIVES_IT = """
+private const val SCRIPT_TIMEOUT_MS = 20_000
+private const val EVALUATE_LIKE_ANDROID = """
     script => Promise.race([
         (0, eval)(script),
-        new Promise(giveUp => setTimeout(giveUp, $LONGEST_SCRIPT_MS)),
+        new Promise(giveUp => setTimeout(giveUp, $SCRIPT_TIMEOUT_MS)),
     ]).then(answer => JSON.stringify(answer) ?? 'null')
 """
 
@@ -35,25 +35,25 @@ class PlaywrightWebViewFallback(
     private val address = document.url.toHttpUrlOrNull()
     private val webViewThread = Handler(Looper.myLooper())
     private val caller = Context.current()
-    private val browser = OwnBrowser(chooseProxy = {
-        network.sourceProxies.forCall(caller)?.firstThatAnswers(address?.host ?: "inline.invalid")
+    private val browser = BrowserSession(chooseProxy = {
+        network.sourceProxies.forCall(caller)?.findReachableProxy(address?.host ?: "inline.invalid")
     })
 
     @Volatile
     private var loadedPage: Page? = null
 
-    override val title: String get() = askPage { it.title() }.orEmpty()
+    override val title: String get() = onPage { it.title() }.orEmpty()
 
     override fun load(client: WebViewClient?, interfaces: Map<String, Any>) {
         browser.open(use = { page, proxy ->
-            address?.let { network.outsideOnly.requireOutside(it.host) }
+            address?.let { network.publicSockets.requirePublic(it.host) }
             tellClient { client?.onPageStarted(webView, document.url, null) }
 
             val initial = address?.let { network.cookieStore.get(it) }.orEmpty()
             if (initial.isNotEmpty()) page.context().addCookies(initial.map(::toBrowser))
             val before = page.context().cookies().map(::fromBrowser)
-            for ((name, target) in interfaces) page.letScriptsCall(target, name)
-            page.openDocument(document, network.outsideOnly, proxy)
+            for ((name, target) in interfaces) page.exposeJavascriptInterface(target, name)
+            page.openDocument(document, network.publicSockets, proxy)
             if (address != null) {
                 val after = page.context().cookies().map(::fromBrowser)
                 network.cookieStore.applyBrowserChanges(initial, before, after)
@@ -63,7 +63,7 @@ class PlaywrightWebViewFallback(
             tellClient { client?.onPageFinished(webView, document.url) }
         }, onFailure = { failure ->
             val reason = when (failure) {
-                is LeadsInside, is ProxyDown -> failure.message
+                is PrivateAddressException, is ProxyDown -> failure.message
                 else -> failure.javaClass.simpleName
             }
             logger.warn { "WebView load failed: $reason" }
@@ -72,13 +72,13 @@ class PlaywrightWebViewFallback(
     }
 
     override fun evaluateJavascript(script: String): String? =
-        askPage { it.evaluate(ANSWER_TO_SCRIPT_AS_ANDROID_GIVES_IT, script) as String }
+        onPage { it.evaluate(EVALUATE_LIKE_ANDROID, script) as String }
 
-    private fun askPage(question: (Page) -> String): String? {
+    private fun onPage(action: (Page) -> String): String? {
         val page = loadedPage ?: return null
         if (browser.isClosed) return null
         return try {
-            browser.ask { question(page) }
+            browser.run { action(page) }
         } catch (_: CancellationException) {
             null
         } catch (_: PlaywrightException) {
@@ -92,5 +92,5 @@ class PlaywrightWebViewFallback(
     }
 
     private suspend fun tellClient(news: () -> Unit) =
-        webViewThread.postOnceItsThreadSleeps { if (!browser.isClosed) news() }
+        webViewThread.postWhenIdle { if (!browser.isClosed) news() }
 }

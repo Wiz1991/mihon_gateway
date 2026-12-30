@@ -59,7 +59,7 @@ class ReloadTest : AndroidEnvironmentTest() {
             isStarting.countDown()
             mayGoOn.await(20, SECONDS)
         }
-        val reload = thread { installer.recreateSourcesWithNewPreferences(source.id) }
+        val reload = thread { installer.reloadExtensionOf(source.id) }
         assertTrue(isStarting.await(10, SECONDS))
         return reload
     }
@@ -105,7 +105,7 @@ class ReloadTest : AndroidEnvironmentTest() {
         gateway.installFake(source, sourceOrFactory = FactoryWithoutSources::class.java)
 
         val failure = assertFailsWith<IllegalArgumentException> {
-            gateway.installer.recreateSourcesWithNewPreferences(source.id)
+            gateway.installer.reloadExtensionOf(source.id)
         }
 
         assertEquals("Extension has no sources", failure.message)

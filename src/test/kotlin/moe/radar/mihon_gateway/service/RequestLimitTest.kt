@@ -35,8 +35,8 @@ class RequestLimitTest : AndroidEnvironmentTest() {
     fun stopSite() = site.shutdown()
 
     private suspend fun limitOf(configure: OkHttpClient.Builder.() -> Unit): Int? {
-        val gatewaysClient = get<NetworkHelper>().client
-        return findRequestLimit(SourceWithClient(site.url("/api/popular").toString(), configure), gatewaysClient)
+        val gatewayClient = get<NetworkHelper>().client
+        return findRequestLimit(SourceWithClient(site.url("/api/popular").toString(), configure), gatewayClient)
     }
 
     private fun assertAbout(expected: Int, measured: Int?) =

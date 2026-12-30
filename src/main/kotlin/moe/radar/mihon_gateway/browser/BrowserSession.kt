@@ -19,25 +19,25 @@ import kotlin.time.Duration.Companion.minutes
 
 private const val EVENT_INTERVAL_MS = 50.0
 
-class OwnBrowser(
-    private val longestLife: Duration = 5.minutes,
+class BrowserSession(
+    private val maxLifetime: Duration = 5.minutes,
     private val chooseProxy: () -> ProxyServer? = { null },
     private val userAgent: String? = null,
 ) {
     @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
-    private val onlyThreadThatMayUseIt = newSingleThreadContext("browser")
-    private val untilClosed = Job()
+    private val browserThread = newSingleThreadContext("browser")
+    private val session = Job()
 
-    val isClosed: Boolean get() = untilClosed.isCancelled
+    val isClosed: Boolean get() = session.isCancelled
 
     fun open(
         use: suspend (Page, ProxyServer?) -> Unit,
         onFailure: suspend (Exception) -> Unit,
     ): Job {
-        val life = CoroutineScope(onlyThreadThatMayUseIt + untilClosed).launch {
+        val life = CoroutineScope(browserThread + session).launch {
             try {
                 val proxy = chooseProxy()
-                withTimeoutOrNull(longestLife) {
+                withTimeoutOrNull(maxLifetime) {
                     Playwright.create().use { playwright ->
                         val page = playwright.chromium().openPage(proxy, userAgent)
                         use(page, proxy)
@@ -52,11 +52,11 @@ class OwnBrowser(
                 onFailure(failure)
             }
         }
-        life.invokeOnCompletion { onlyThreadThatMayUseIt.close() }
+        life.invokeOnCompletion { browserThread.close() }
         return life
     }
 
-    fun <T> ask(question: () -> T): T = runBlocking(onlyThreadThatMayUseIt) { question() }
+    fun <T> run(action: () -> T): T = runBlocking(browserThread) { action() }
 
-    fun close() = untilClosed.cancel()
+    fun close() = session.cancel()
 }

@@ -61,7 +61,7 @@ class RecordedTelemetry : BeforeEachCallback, AfterEachCallback {
     )
 
     override fun afterEach(context: ExtensionContext) {
-        Telemetry.sendTheRestAndStop()
+        Telemetry.flushAndStop()
         Telemetry.start(OpenTelemetry.noop())
     }
 }

@@ -10,8 +10,8 @@ import okhttp3.Interceptor
 import okhttp3.Response
 
 private const val ATSUMARU_SERIES_PATH = "/api/manga/page"
-private const val MOST_BYTES_READ = 4L * 1024 * 1024
-private val VOTES_OF_THIS_QUESTION = ContextKey.named<GroupVotes>("group votes")
+private const val MAX_BYTES_READ = 4L * 1024 * 1024
+private val VOTES_OF_SOURCE_CALL = ContextKey.named<GroupVotes>("group votes")
 private val logger = KotlinLogging.logger {}
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -30,11 +30,11 @@ class GroupVotes : ImplicitContextKeyed {
     var groups: List<VotedGroup> = emptyList()
         private set
 
-    override fun storeInContext(context: Context): Context = context.with(VOTES_OF_THIS_QUESTION, this)
+    override fun storeInContext(context: Context): Context = context.with(VOTES_OF_SOURCE_CALL, this)
 
     fun note(page: Response) {
         try {
-            val text = page.peekBody(MOST_BYTES_READ).string()
+            val text = page.peekBody(MAX_BYTES_READ).string()
             groups = json.decodeFromString<AtsumaruPage>(text).mangaPage.scanlators
         } catch (failure: Exception) {
             logger.warn(failure) { "Atsumaru's votes could not be read" }
@@ -46,7 +46,7 @@ class GroupVotesInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
         val isSeries = response.isSuccessful && response.request.url.encodedPath == ATSUMARU_SERIES_PATH
-        if (isSeries) Context.current().get(VOTES_OF_THIS_QUESTION)?.note(response)
+        if (isSeries) Context.current().get(VOTES_OF_SOURCE_CALL)?.note(response)
         return response
     }
 }

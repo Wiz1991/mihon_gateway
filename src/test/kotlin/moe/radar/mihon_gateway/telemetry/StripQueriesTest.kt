@@ -28,7 +28,7 @@ import kotlin.test.assertEquals
 
 private const val TOKEN = "s3cret"
 
-class WithoutQueriesTest : AndroidEnvironmentTest() {
+class StripQueriesTest : AndroidEnvironmentTest() {
     @JvmField
     @RegisterExtension
     val telemetry = RecordedTelemetry()
@@ -48,7 +48,7 @@ class WithoutQueriesTest : AndroidEnvironmentTest() {
             Case("https://a.test/x?next=https://b.test/y?t=1", "https://a.test/x", "the query holds another address"),
             Case("Is it gone? Ask again", "Is it gone? Ask again", "that is a question, not an address"),
         )
-        for (case in cases) assertEquals(case.kept, withoutQueries(case.text), case.because)
+        for (case in cases) assertEquals(case.kept, stripQueries(case.text), case.because)
     }
 
     private suspend fun readWhatTheSiteAnswersWith(status: Int): List<ILoggingEvent> {

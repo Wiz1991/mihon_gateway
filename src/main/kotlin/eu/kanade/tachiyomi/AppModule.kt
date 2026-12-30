@@ -15,15 +15,15 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
-import moe.radar.mihon_gateway.network.OutsideOnly
+import moe.radar.mihon_gateway.network.PublicSocketFactory
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-fun createAppModule(app: Application, outsideOnly: OutsideOnly, longestWaitForABrowserCheck: Duration = 30.seconds): Module {
+fun createAppModule(app: Application, publicSockets: PublicSocketFactory, browserCheckTimeout: Duration = 30.seconds): Module {
     return module {
         single { app }
 
-        single { NetworkHelper(app, outsideOnly, longestWaitForABrowserCheck) }
+        single { NetworkHelper(app, publicSockets, browserCheckTimeout) }
 
         single { JavaScriptEngine(app) }
 

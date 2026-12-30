@@ -15,7 +15,7 @@ private val WEBSHARE = Regex("""([0-9]{1,3}(?:\.[0-9]{1,3}){3}):([0-9]{1,5})(?::
 class ProxyPool(
     private val configured: List<ProxyServer>,
     private val rotateEvery: Duration?,
-    private val outsideOnly: OutsideOnly,
+    private val publicSockets: PublicSocketFactory,
     private val file: Path,
 ) : ProxyUse {
     private var imported = readFile()
@@ -43,11 +43,11 @@ class ProxyPool(
 
     override fun nameOf(proxy: Proxy) = current?.nameOf(proxy)
 
-    override fun restsNowByName() = current?.restsNowByName().orEmpty()
+    override fun restingByName() = current?.restingByName().orEmpty()
 
-    private fun selector(additions: Collection<ProxyServer>): ProxyForEachSite? {
+    private fun selector(additions: Collection<ProxyServer>): SiteProxySelector? {
         val all = configured + additions
-        return if (all.isEmpty()) null else ProxyForEachSite(ProxyRotation(all, rotateEvery), outsideOnly)
+        return if (all.isEmpty()) null else SiteProxySelector(ProxyRotation(all, rotateEvery), publicSockets)
     }
 
     private fun readFile(): Map<String, ProxyServer> {
@@ -92,8 +92,8 @@ class ProxyPool(
         require(host.split('.').all { it.toInt() <= 255 && it.toInt().toString() == it }) { error }
         require(port.toInt() in 1..65535) { error }
         try {
-            outsideOnly.requireOutside(host)
-        } catch (_: LeadsInside) {
+            publicSockets.requirePublic(host)
+        } catch (_: PrivateAddressException) {
             throw IllegalArgumentException(error)
         }
         val login = if (user.isEmpty()) null else Login(user, password)

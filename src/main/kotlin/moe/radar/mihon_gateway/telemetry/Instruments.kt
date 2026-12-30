@@ -36,9 +36,9 @@ object Label {
 
 class Instruments(meter: Meter) {
     val callDuration = meter.durationOf("rpc.server.call.duration")
-    val questionDuration = meter.durationOf("source.question.duration")
+    val sourceCallDuration = meter.durationOf("source.question.duration")
     val requestDuration = meter.durationOf("http.client.request.duration")
-    val requestsUnderWay: LongUpDownCounter =
+    val activeRequests: LongUpDownCounter =
         meter.upDownCounterBuilder("http.client.active_requests").setUnit("{request}").build()
     val failedProxyConnects: LongCounter =
         meter.counterBuilder("proxy.connect.failures").setUnit("{failure}").build()

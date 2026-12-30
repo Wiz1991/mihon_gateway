@@ -13,10 +13,10 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 class SiteRequestTracing(private val proxies: ProxyUse) : EventListener.Factory, Interceptor {
-    private val callers = Collections.synchronizedMap(WeakHashMap<Call, CallerOnThisThread>())
+    private val callers = Collections.synchronizedMap(WeakHashMap<Call, CallerContext>())
 
     override fun create(call: Call): EventListener {
-        val caller = CallerOnThisThread()
+        val caller = CallerContext()
         callers[call] = caller
         return SiteRequestMeasuring(caller, proxies)
     }
@@ -29,14 +29,14 @@ class SiteRequestTracing(private val proxies: ProxyUse) : EventListener.Factory,
         }
     }
 
-    private fun callerOfAClientWithItsOwnListener() = CallerOnThisThread()
+    private fun callerOfAClientWithItsOwnListener() = CallerContext()
 
     private fun startSpan(request: Request, callersTrace: Context): Span =
         Telemetry.tracer.spanBuilder("${request.method} ${request.url.host}")
             .setParent(callersTrace)
             .setSpanKind(SpanKind.CLIENT)
             .setAttribute(Label.httpMethod, request.method)
-            .setAttribute("url.full", withoutQueries(request.url.toString()))
+            .setAttribute("url.full", stripQueries(request.url.toString()))
             .setAttribute("url.path", request.url.encodedPath)
             .setAttribute(Label.host, request.url.host)
             .setAttribute(Label.port, request.url.port.toLong())
@@ -57,7 +57,7 @@ class SiteRequestTracing(private val proxies: ProxyUse) : EventListener.Factory,
     }
 }
 
-class CallerOnThisThread {
+class CallerContext {
     val trace: Context = Context.current()
     val logFields: Map<String, String> = currentLogFields()
 }

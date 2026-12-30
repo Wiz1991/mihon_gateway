@@ -26,10 +26,10 @@ class ExtensionInstaller(
 ) {
     private val logger = KotlinLogging.logger {}
 
-    private val whileFolderAndInstalledChange = ReentrantLock()
+    private val installLock = ReentrantLock()
 
-    fun loadFromFolder() = whileFolderAndInstalledChange.withLock {
-        filesInFolder().filter(::isLeftFromAnInterruptedChange).forEach { it.deleteRecursively() }
+    fun loadFromFolder() = installLock.withLock {
+        filesInFolder().filter(::isLeftover).forEach { it.deleteRecursively() }
         filesInFolder().filter { it.extension == "jar" }.forEach { jar ->
             runCatching { loadIfNewer(jar) }.onFailure { logger.warn(it) { "Could not load ${jar.name}" } }
         }
@@ -38,7 +38,7 @@ class ExtensionInstaller(
     }
 
     suspend fun install(packageName: String) = withContext(Dispatchers.IO) {
-        index.refreshWhenOld()
+        index.refreshIfStale()
         check(index.hasBeenRead) { "The extension repository could not be reached" }
         val offer = requireNotNull(index.find(packageName)) {
             "Extension $packageName not found in current repository index"
@@ -53,27 +53,27 @@ class ExtensionInstaller(
         try {
             val apk = File(downloads, "extension.apk")
             val jar = File(downloads, "extension.jar")
-            download.save(offer.apkName, apk)
+            download.save(offer.apkUrl, apk)
             download.save(jarUrl, jar)
-            whileFolderAndInstalledChange.withLock { installIfNewer(offer, apk, jar) }
+            installLock.withLock { installIfNewer(offer, apk, jar) }
         } finally {
             downloads.deleteRecursively()
         }
     }
 
-    fun uninstallIfPresent(packageName: String): Boolean = whileFolderAndInstalledChange.withLock {
+    fun uninstallIfPresent(packageName: String): Boolean = installLock.withLock {
         val files = filesOf(packageName)
         files.forEach(::delete)
-        val running = installed.remove(packageName)
-        running != null || files.isNotEmpty()
+        val current = installed.remove(packageName)
+        current != null || files.isNotEmpty()
     }
 
-    fun recreateSourcesWithNewPreferences(sourceId: Long) = whileFolderAndInstalledChange.withLock {
+    fun reloadExtensionOf(sourceId: Long) = installLock.withLock {
         val extension = requireNotNull(installed.findBySource(sourceId)) { "Source $sourceId is not installed" }
         installed.putOrReplace(load(extension.release, extension.jar))
     }
 
-    fun newCopyOf(sourceId: Long): CatalogueSource? = whileFolderAndInstalledChange.withLock {
+    fun createCopy(sourceId: Long): CatalogueSource? = installLock.withLock {
         val extension = requireNotNull(installed.findBySource(sourceId)) { "Source $sourceId is not installed" }
         load(extension.release, extension.jar).sourcesById[sourceId]
     }
@@ -85,19 +85,19 @@ class ExtensionInstaller(
     }
 
     private fun isRunning(packageName: String, versionCode: Int): Boolean {
-        val running = installed.find(packageName) ?: return false
-        return running.release.versionCode >= versionCode
+        val current = installed.find(packageName) ?: return false
+        return current.release.versionCode >= versionCode
     }
 
     private fun installIfNewer(offer: OnlineExtension, apk: File, jar: File) {
         if (isRunning(offer.pkgName, offer.versionCode)) return
-        val running = installed.find(offer.pkgName)
-        require(running == null || running.release.signingKeySha256 == offer.signingKey) {
+        val current = installed.find(offer.pkgName)
+        require(current == null || current.release.signingKeySha256 == offer.signingKey) {
             "Repository rotated the signing key of the installed extension"
         }
 
         val release = readRelease(apk)
-        requireOffered(release, offer)
+        requireMatchesOffer(release, offer)
         requireEveryFileSigned(jar, offer.signingKey)
         requireBuiltFromSameRelease(jar, release)
         BytecodeEditor.fixAndroidClasses(jar.toPath())
@@ -130,7 +130,7 @@ class ExtensionInstaller(
             require(sources.isNotEmpty()) { "Extension has no sources" }
             return InstalledExtension(release, jar, sources.map { it as CatalogueSource })
         } catch (failure: Throwable) {
-            dropLoaderButLeaveItOpenForRunningCalls(jar)
+            forgetLoaderWithoutClosing(jar)
             throw failure
         }
     }
@@ -140,7 +140,7 @@ class ExtensionInstaller(
     private fun filesOf(packageName: String): List<File> =
         filesInFolder().filter { PACKAGE_AND_VERSION.matchEntire(it.name)?.groupValues?.get(1) == packageName }
 
-    private fun isLeftFromAnInterruptedChange(file: File): Boolean = when (file.extension) {
+    private fun isLeftover(file: File): Boolean = when (file.extension) {
         "apk" -> !jarOf(file).exists()
         "jar" -> !apkOf(file).exists()
         else -> file.name.startsWith(DOWNLOADS_PREFIX)
@@ -150,9 +150,9 @@ class ExtensionInstaller(
 
     private fun jarOf(apk: File) = apk.resolveSibling("${apk.nameWithoutExtension}.jar")
 
-    private fun deleteOtherVersions(running: InstalledExtension) {
-        val ownFiles = setOf(running.jar, apkOf(running.jar))
-        filesOf(running.release.packageName).filter { it !in ownFiles }.forEach { file ->
+    private fun deleteOtherVersions(current: InstalledExtension) {
+        val ownFiles = setOf(current.jar, apkOf(current.jar))
+        filesOf(current.release.packageName).filter { it !in ownFiles }.forEach { file ->
             runCatching { delete(file) }.onFailure { logger.warn(it) { "Could not delete an old version" } }
         }
     }
@@ -163,10 +163,10 @@ class ExtensionInstaller(
         } catch (failure: IOException) {
             throw IOException("Could not delete ${file.name}", failure)
         }
-        dropLoaderButLeaveItOpenForRunningCalls(file)
+        forgetLoaderWithoutClosing(file)
     }
 
-    private fun dropLoaderButLeaveItOpenForRunningCalls(jar: File) {
+    private fun forgetLoaderWithoutClosing(jar: File) {
         PackageTools.jarLoaderMap.remove(jar.path)
     }
 }

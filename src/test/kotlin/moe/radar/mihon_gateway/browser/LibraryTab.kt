@@ -9,7 +9,7 @@ private val READING_PATHS = setOf(BOOK, "$BOOK/1", "$BOOK/2", "$BOOK/3")
 
 class LibraryTab(port: Int) : AutoCloseable {
     private val origin = "http://127.0.0.1:$port"
-    private val browser = OwnBrowser()
+    private val browser = BrowserSession()
     private val opened = CompletableFuture<Page>()
     private var accepted = false
 
@@ -67,7 +67,7 @@ class LibraryTab(port: Int) : AutoCloseable {
 
     private fun <T> inLibrary(action: (Page) -> T): T {
         check(!browser.isClosed && opened.isDone)
-        return browser.ask {
+        return browser.run {
             val tab = opened.join()
             check(tab.url() == "$origin/library")
             action(tab)

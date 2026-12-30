@@ -32,13 +32,13 @@ object Main {
         server.start().join()
         logger.info { "Listening on port $port" }
 
-        runBlocking { gateway.index.refreshWhenOld() }
+        runBlocking { gateway.index.refreshIfStale() }
         server.whenClosed().join()
     }
 
     private fun stop(server: Server) {
         server.close()
-        Telemetry.sendTheRestAndStop()
+        Telemetry.flushAndStop()
     }
 
     private fun portFrom(args: Array<String>): Int {

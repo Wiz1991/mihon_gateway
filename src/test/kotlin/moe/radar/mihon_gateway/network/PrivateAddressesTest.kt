@@ -5,7 +5,7 @@ import java.net.InetAddress
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class InsideAddressesTest {
+class PrivateAddressesTest {
     @Test
     fun `addresses of this machine, of a home network and of Tailscale are inside`() {
         val inside = listOf(
@@ -14,14 +14,14 @@ class InsideAddressesTest {
             "::", "::1", "fe80::1", "fd7a:115c:a1e0::1", "fec0::1", "ff02::fb",
         )
 
-        for (address in inside) assertTrue(isInside(InetAddress.getByName(address)), address)
+        for (address in inside) assertTrue(isPrivateAddress(InetAddress.getByName(address)), address)
     }
 
     @Test
     fun `an inside address does not get out by being written as IPv6`() {
         val inside = listOf("::ffff:192.168.1.1", "::192.168.1.1", "64:ff9b::192.168.1.1", "2002:c0a8:101::1")
 
-        for (address in inside) assertTrue(isInside(InetAddress.getByName(address)), address)
+        for (address in inside) assertTrue(isPrivateAddress(InetAddress.getByName(address)), address)
     }
 
     @Test
@@ -32,6 +32,6 @@ class InsideAddressesTest {
             "2606:4700:4700::1111", "64:ff9b::1.1.1.1",
         )
 
-        for (address in outside) assertFalse(isInside(InetAddress.getByName(address)), address)
+        for (address in outside) assertFalse(isPrivateAddress(InetAddress.getByName(address)), address)
     }
 }

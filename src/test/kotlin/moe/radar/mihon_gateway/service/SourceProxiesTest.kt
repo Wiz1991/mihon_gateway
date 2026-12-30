@@ -17,7 +17,7 @@ import moe.radar.mihon_gateway.test.LocalHttpProxy
 import moe.radar.mihon_gateway.test.RunningServer
 import moe.radar.mihon_gateway.test.failureOf
 import moe.radar.mihon_gateway.test.installFake
-import moe.radar.mihon_gateway.test.outsideExceptThisMachine
+import moe.radar.mihon_gateway.test.publicOrLocalSockets
 import moe.radar.mihon_gateway.test.withNetworkSettings
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -35,7 +35,7 @@ class SourceProxiesTest : AndroidEnvironmentTest() {
     private val viaProxy = MockWebServer()
     private val proxy = LocalHttpProxy(viaProxy)
     private val network = withNetworkSettings("""proxies = ["http://${proxy.name}"]""") {
-        NetworkHelper(get<Application>(), outsideExceptThisMachine)
+        NetworkHelper(get<Application>(), publicOrLocalSockets)
     }
 
     private fun source(name: String) = FakeSource(name, list = {
@@ -108,7 +108,7 @@ class SourceProxiesTest : AndroidEnvironmentTest() {
                 .build()
         }
         val failure = failureOf {
-            askSource(second, "popular") {
+            callSource(second, "popular") {
                 guarded.newCall(GET("http://outside.example:${direct.port}/catalog")).awaitSuccess().close()
             }
         }
@@ -133,9 +133,9 @@ class SourceProxiesTest : AndroidEnvironmentTest() {
     @Test
     fun `a saved choice without a pool never sends the request directly`() = runBlocking<Unit> {
         gateway.service.setSourcePreference(toggle(true))
-        val withoutPool = NetworkHelper(get<Application>(), outsideExceptThisMachine)
+        val withoutPool = NetworkHelper(get<Application>(), publicOrLocalSockets)
         val failure = failureOf {
-            askSource(first, "popular") {
+            callSource(first, "popular") {
                 withoutPool.client.newCall(GET(direct.url("/catalog"))).awaitSuccess().close()
             }
         }

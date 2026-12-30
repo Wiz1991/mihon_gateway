@@ -27,14 +27,14 @@ import kotlin.test.assertFailsWith
 
 private const val OUTSIDE = "outside.example"
 
-class OutsideOnlyTest : AndroidEnvironmentTest() {
+class PublicSocketFactoryTest : AndroidEnvironmentTest() {
     private val inside = MockWebServer()
     private val siteOutside = MockWebServer()
 
     @AfterEach
     fun stop() = listOf(inside, siteOutside).forEach { it.shutdown() }
 
-    private fun network(outsideOnly: OutsideOnly = OutsideOnly()) = NetworkHelper(get<Application>(), outsideOnly)
+    private fun network(publicSockets: PublicSocketFactory = PublicSocketFactory()) = NetworkHelper(get<Application>(), publicSockets)
 
     private fun clientThrough(proxy: String): OkHttpClient =
         withNetworkSettings("""proxies = ["$proxy"], proxyByDefault = true""") { network() }.client
@@ -68,7 +68,7 @@ class OutsideOnlyTest : AndroidEnvironmentTest() {
         }.build()
 
         for (host in listOf("127.0.0.1", "[::1]", "[::ffff:127.0.0.1]", "2130706433", "localhost", "evil.example")) {
-            assertFailsWith<LeadsInside>(host) { client.ask("http://$host:${inside.port}/") }
+            assertFailsWith<PrivateAddressException>(host) { client.ask("http://$host:${inside.port}/") }
         }
 
         assertEquals(0, inside.requestCount)
@@ -76,12 +76,12 @@ class OutsideOnlyTest : AndroidEnvironmentTest() {
 
     @Test
     fun `a site outside cannot send us inside`() {
-        val client = network(OutsideOnly { it.hostName != OUTSIDE && isInside(it) }).client.newBuilder()
+        val client = network(PublicSocketFactory { it.hostName != OUTSIDE && isPrivateAddress(it) }).client.newBuilder()
             .dns { listOf(onThisMachine(it)) }
             .build()
         siteOutside.enqueue(redirectTo("http://127.0.0.1:${inside.port}/admin"))
 
-        assertFailsWith<LeadsInside> { client.ask("http://$OUTSIDE:${siteOutside.port}/") }
+        assertFailsWith<PrivateAddressException> { client.ask("http://$OUTSIDE:${siteOutside.port}/") }
 
         assertEquals(1, siteOutside.requestCount)
         assertEquals(0, inside.requestCount)
@@ -95,9 +95,9 @@ class OutsideOnlyTest : AndroidEnvironmentTest() {
             siteOutside.enqueue(redirectTo("http://192.168.1.1/admin"))
 
             assertEquals(200, client.ask("http://one.example/"))
-            assertFailsWith<LeadsInside> { client.ask("http://one.example/") }
-            assertFailsWith<LeadsInside> { client.ask("http://localhost/") }
-            assertFailsWith<LeadsInside> { client.ask("http://${proxy.name}/") }
+            assertFailsWith<PrivateAddressException> { client.ask("http://one.example/") }
+            assertFailsWith<PrivateAddressException> { client.ask("http://localhost/") }
+            assertFailsWith<PrivateAddressException> { client.ask("http://${proxy.name}/") }
 
             assertEquals(emptyList(), proxy.asked.filter { "one.example" !in it })
         }

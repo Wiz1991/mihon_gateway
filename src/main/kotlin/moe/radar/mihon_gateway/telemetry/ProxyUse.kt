@@ -8,13 +8,13 @@ const val NO_PROXY = "none"
 interface ProxyUse {
     fun nameOf(proxy: Proxy): String?
 
-    fun restsNowByName(): Map<String, Boolean>
+    fun restingByName(): Map<String, Boolean>
 }
 
 object NoProxies : ProxyUse {
     override fun nameOf(proxy: Proxy) = null
 
-    override fun restsNowByName() = emptyMap<String, Boolean>()
+    override fun restingByName() = emptyMap<String, Boolean>()
 }
 
 fun countFailedProxyConnect(name: String) =

@@ -15,22 +15,22 @@ class ExtensionCalls(
     private val installer: ExtensionInstaller,
 ) {
     suspend fun list(): ListExtensionsResponse {
-        index.refreshUnlessItJustFailed()
+        index.refreshUnlessJustFailed()
         val offered = index.offers.map { toProto(it, installed.find(it.pkgName)) }
         val notOffered = installed.all().filter { index.find(it.release.packageName) == null }.map(::notOfferedToProto)
         return listExtensionsResponse { extensions += offered + notOffered }
     }
 
     suspend fun install(request: InstallExtensionRequest) =
-        logFailure { explainFailure(::refusedBecauseOf) { installer.install(request.pkgName) } }
+        logFailure { explainFailure(::toRefusal) { installer.install(request.pkgName) } }
 
     suspend fun update(request: UpdateExtensionRequest) {
         installed.find(request.pkgName) ?: throw refused("${request.pkgName} is not installed")
-        logFailure { explainFailure(::refusedBecauseOf) { installer.install(request.pkgName) } }
+        logFailure { explainFailure(::toRefusal) { installer.install(request.pkgName) } }
     }
 
     suspend fun uninstall(request: UninstallExtensionRequest) {
-        val wasPresent = logFailure { explainFailure(::refusedBecauseOf) { installer.uninstallIfPresent(request.pkgName) } }
+        val wasPresent = logFailure { explainFailure(::toRefusal) { installer.uninstallIfPresent(request.pkgName) } }
         if (!wasPresent) throw refused("${request.pkgName} is not installed")
     }
 }

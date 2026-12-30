@@ -5,7 +5,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-private val RESTS = listOf(1.minutes, 5.minutes, 15.minutes)
+private val REST_DURATIONS = listOf(1.minutes, 5.minutes, 15.minutes)
 
 class ProxyRotation(val proxies: List<ProxyServer>, val rotateEvery: Duration?) {
     private class Start(val proxy: ProxyServer, val at: Instant)
@@ -17,10 +17,10 @@ class ProxyRotation(val proxies: List<ProxyServer>, val rotateEvery: Duration?) 
 
     @Synchronized
     fun proxyFor(host: String, now: Instant): ProxyServer? {
-        val awake = proxies - resting(now)
-        if (awake.isEmpty()) return null
-        val start = starts.getOrPut(siteOf(host)) { Start(withFewestSites(awake, now), now) }
-        return proxyNow(start, awake, now)
+        val available = proxies - resting(now)
+        if (available.isEmpty()) return null
+        val start = starts.getOrPut(siteOf(host)) { Start(withFewestSites(available, now), now) }
+        return proxyNow(start, available, now)
     }
 
     @Synchronized
@@ -30,28 +30,28 @@ class ProxyRotation(val proxies: List<ProxyServer>, val rotateEvery: Duration?) 
     }
 
     @Synchronized
-    fun rest(proxy: ProxyServer, now: Instant) {
+    fun markUnreachable(proxy: ProxyServer, now: Instant) {
         if (proxy in resting(now)) return
         val times = rests[proxy]?.timesInARow ?: 0
-        val length = RESTS.getOrElse(times) { RESTS.last() }
+        val length = REST_DURATIONS.getOrElse(times) { REST_DURATIONS.last() }
         rests[proxy] = Rest(times + 1, now + length)
     }
 
     @Synchronized
-    fun noteThatItAnswered(proxy: ProxyServer) {
+    fun markReachable(proxy: ProxyServer) {
         rests.remove(proxy)
     }
 
-    private fun withFewestSites(awake: List<ProxyServer>, now: Instant): ProxyServer {
-        val inUse = starts.values.map { start -> proxyNow(start, awake, now) }
-        return awake.minBy { proxy -> inUse.count { it == proxy } }
+    private fun withFewestSites(available: List<ProxyServer>, now: Instant): ProxyServer {
+        val inUse = starts.values.map { start -> proxyNow(start, available, now) }
+        return available.minBy { proxy -> inUse.count { it == proxy } }
     }
 
-    private fun proxyNow(start: Start, awake: List<ProxyServer>, now: Instant): ProxyServer {
+    private fun proxyNow(start: Start, available: List<ProxyServer>, now: Instant): ProxyServer {
         val moves = if (rotateEvery == null) 0 else ((now - start.at) / rotateEvery).toInt()
         val turn = proxies.indexOf(start.proxy) + moves
         val fromThereOn = proxies.indices.map { proxies[(turn + it).mod(proxies.size)] }
-        return fromThereOn.first { it in awake }
+        return fromThereOn.first { it in available }
     }
 }
 

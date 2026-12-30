@@ -37,7 +37,7 @@ class SourceProxies(
         }
     }
 
-    fun forCall(context: Context = Context.current()): ProxyForEachSite? {
+    fun forCall(context: Context = Context.current()): SiteProxySelector? {
         val source = context.get(CALLING_SOURCE)
         val useProxy = source?.let(::enabled) ?: byDefault
         if (!useProxy) return null

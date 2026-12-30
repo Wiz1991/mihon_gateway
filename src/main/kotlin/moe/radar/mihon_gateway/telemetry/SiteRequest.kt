@@ -26,12 +26,12 @@ class SiteRequest(val site: HttpUrl, @Volatile var sent: Request) {
 
     val duration: Duration get() = (endedAt ?: Monotonic.markNow()) - startedAt
 
-    fun noteAnswer(status: Int) {
+    fun recordResponse(status: Int) {
         httpStatus = status
         endedAt = Monotonic.markNow()
     }
 
-    fun noteThatItsBodyIsRead() {
+    fun recordBodyStart() {
         endedAt = null
     }
 

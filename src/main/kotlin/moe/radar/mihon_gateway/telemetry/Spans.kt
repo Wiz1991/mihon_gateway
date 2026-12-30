@@ -19,7 +19,7 @@ suspend fun <T> withSpan(
 ): T {
     val span = Telemetry.tracer.spanBuilder(name).setAllAttributes(attributes).startSpan()
     try {
-        return withContext(traceAndLogFieldsOnEveryThread(Context.current().with(span), logFields)) { block() }
+        return withContext(tracingContext(Context.current().with(span), logFields)) { block() }
     } catch (failure: Throwable) {
         span.recordFailure(failure)
         throw failure
@@ -28,7 +28,7 @@ suspend fun <T> withSpan(
     }
 }
 
-fun traceAndLogFieldsOnEveryThread(trace: Context, logFields: Map<String, String> = emptyMap()): CoroutineContext =
+fun tracingContext(trace: Context, logFields: Map<String, String> = emptyMap()): CoroutineContext =
     trace.asContextElement() + MDCContext(currentLogFields() + traceFields(Span.fromContext(trace)) + logFields)
 
 fun traceFields(span: Span): Map<String, String> =
@@ -37,13 +37,13 @@ fun traceFields(span: Span): Map<String, String> =
 fun currentLogFields(): Map<String, String> = MDC.getCopyOfContextMap().orEmpty()
 
 fun Span.recordFailure(failure: Throwable) {
-    val message = withoutQueries(failure.message ?: failure.javaClass.simpleName)
+    val message = stripQueries(failure.message ?: failure.javaClass.simpleName)
     val withoutTokens = Attributes.of(
         stringKey("exception.message"), message,
-        stringKey("exception.stacktrace"), withoutQueries(failure.stackTraceToString()),
+        stringKey("exception.stacktrace"), stripQueries(failure.stackTraceToString()),
     )
     recordException(failure, withoutTokens)
-    markAsFailed(errorType = reasonGivenToTheCaller(failure) ?: failure.javaClass.name, message)
+    markAsFailed(errorType = findErrorReason(failure) ?: failure.javaClass.name, message)
 }
 
 fun Span.markAsFailed(errorType: String, message: String = "") {

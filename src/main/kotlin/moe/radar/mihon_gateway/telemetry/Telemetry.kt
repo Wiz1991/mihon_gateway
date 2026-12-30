@@ -7,29 +7,29 @@ import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk
 import java.io.Closeable
 
-private const val OUR_NAME = "mihon-gateway"
+private const val SERVICE_NAME = "mihon-gateway"
 private const val ADDRESS = "otel.exporter.otlp.endpoint"
-private val SEND_NOTHING = listOf("traces", "metrics", "logs").associate { "otel.$it.exporter" to "none" }
+private val NO_EXPORTERS = listOf("traces", "metrics", "logs").associate { "otel.$it.exporter" to "none" }
 
 object Telemetry {
     var openTelemetry: OpenTelemetry = OpenTelemetry.noop()
         private set
 
-    var instruments = Instruments(openTelemetry.getMeter(OUR_NAME))
+    var instruments = Instruments(openTelemetry.getMeter(SERVICE_NAME))
         private set
 
     val tracer: Tracer
-        get() = openTelemetry.getTracer(OUR_NAME)
+        get() = openTelemetry.getTracer(SERVICE_NAME)
 
     val meter: Meter
-        get() = openTelemetry.getMeter(OUR_NAME)
+        get() = openTelemetry.getMeter(SERVICE_NAME)
 
     fun start(sdk: OpenTelemetry = createSdk()) {
         openTelemetry = sdk
         instruments = Instruments(meter)
     }
 
-    fun sendTheRestAndStop() {
+    fun flushAndStop() {
         (openTelemetry as? Closeable)?.close()
     }
 }
@@ -37,7 +37,7 @@ object Telemetry {
 fun createSdk(defaults: Map<String, String> = emptyMap()): OpenTelemetrySdk =
     AutoConfiguredOpenTelemetrySdk.builder()
         .addPropertiesSupplier { defaults }
-        .addPropertiesCustomizer { if (it.getString(ADDRESS).isNullOrBlank()) SEND_NOTHING else emptyMap() }
+        .addPropertiesCustomizer { if (it.getString(ADDRESS).isNullOrBlank()) NO_EXPORTERS else emptyMap() }
         .disableShutdownHook()
         .build()
         .openTelemetrySdk

@@ -1,4 +1,4 @@
-package moe.radar.mihon_gateway.picture
+package moe.radar.mihon_gateway.image
 
 import io.opentelemetry.context.Context
 import io.opentelemetry.context.ContextKey
@@ -11,7 +11,7 @@ import java.io.IOException
 
 private val OFFLINE = ContextKey.named<Offline>("offline")
 
-fun <T> nullWhenItAsksTheSite(attempt: () -> T?): T? {
+fun <T> nullIfSiteIsRequested(attempt: () -> T?): T? {
     val offline = Offline()
     val result = offline.makeCurrent().use { attempt() }
     return result.takeUnless { offline.refusedRequests }
@@ -28,7 +28,7 @@ class Offline : ImplicitContextKeyed {
 
     fun refuse(request: Request): Nothing {
         if (firstAddress == null) firstAddress = request.url
-        throw IOException("Only a rehearsal, so the site is not asked")
+        throw IOException("Only a dry run, so the site is not asked")
     }
 }
 

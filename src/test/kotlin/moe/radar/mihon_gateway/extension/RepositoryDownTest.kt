@@ -28,7 +28,7 @@ class RepositoryDownTest : AndroidEnvironmentTest() {
     fun `the list still has what the repository offered last and what is installed`() = runBlocking<Unit> {
         setup.install(ASURA)
         setup.repository.offer(FLAME)
-        setup.gateway.index.refreshWhenOld()
+        setup.gateway.index.refreshIfStale()
 
         setup.repository.goDown()
 
@@ -55,7 +55,7 @@ class RepositoryDownTest : AndroidEnvironmentTest() {
 
     @Test
     fun `an extension can be installed as soon as the repository is back`() = runBlocking<Unit> {
-        setup.gateway.index.refreshWhenOld()
+        setup.gateway.index.refreshIfStale()
 
         setup.repository.offer(ASURA)
         setup.gateway.service.installExtension(installAsura)
@@ -78,7 +78,7 @@ class RepositoryDownTest : AndroidEnvironmentTest() {
     fun `a caller that gives up while the index is read does not look like a repository that is down`() = runBlocking<Unit> {
         val isDownloading = setup.repository.neverAnswer("/index.json")
 
-        val thrown = thrownWhenGivenUp(isDownloading) { setup.gateway.index.refreshWhenOld() }
+        val thrown = thrownWhenGivenUp(isDownloading) { setup.gateway.index.refreshIfStale() }
 
         assertIs<CancellationException>(thrown)
     }

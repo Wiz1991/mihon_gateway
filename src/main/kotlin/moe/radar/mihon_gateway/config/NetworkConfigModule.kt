@@ -25,7 +25,7 @@ class NetworkConfigModule(
     companion object {
         fun readFrom(config: Config, environment: Map<String, String> = System.getenv()): NetworkConfigModule {
             val network = config.getConfig("server.network")
-            requireNoOldSettings(network, environment)
+            requireNoRemovedSettings(network, environment)
             return NetworkConfigModule(environment) { network }
         }
     }

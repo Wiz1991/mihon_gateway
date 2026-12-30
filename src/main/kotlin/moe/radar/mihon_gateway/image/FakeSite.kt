@@ -1,4 +1,4 @@
-package moe.radar.mihon_gateway.picture
+package moe.radar.mihon_gateway.image
 
 import okhttp3.Interceptor
 import okhttp3.MediaType
@@ -14,16 +14,16 @@ import okio.ForwardingSource
 import okio.buffer
 
 private val JPEG = "image/jpeg".toMediaType()
-private val PICTURE = "an invented picture".encodeUtf8()
+private val IMAGE = "a fake image".encodeUtf8()
 
-class InventedSite : Interceptor {
-    private val asked = mutableListOf<Request>()
-    private val picture = InventedPicture()
+class FakeSite : Interceptor {
+    private val requests = mutableListOf<Request>()
+    private val image = FakeImage()
 
-    val onlyRequest: Request? get() = asked.singleOrNull()
+    val onlyRequest: Request? get() = requests.singleOrNull()
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        asked += chain.request()
+        requests += chain.request()
         val withoutBody = Response.Builder()
             .request(chain.request())
             .protocol(Protocol.HTTP_1_1)
@@ -31,27 +31,27 @@ class InventedSite : Interceptor {
             .message("OK")
             .header("Content-Type", JPEG.toString())
             .build()
-        return withoutBody.newBuilder().networkResponse(withoutBody).body(picture).build()
+        return withoutBody.newBuilder().networkResponse(withoutBody).body(image).build()
     }
 
-    fun arrivedUntouched(answer: Response): Boolean =
-        !picture.wasLookedAt && answer.isSuccessful && answer.body.byteString() == PICTURE
+    fun isUnchanged(response: Response): Boolean =
+        !image.wasRead && response.isSuccessful && response.body.byteString() == IMAGE
 }
 
-private class InventedPicture : ResponseBody() {
-    var wasLookedAt = false
+private class FakeImage : ResponseBody() {
+    var wasRead = false
         private set
 
-    private val content = object : ForwardingSource(Buffer().write(PICTURE)) {
+    private val content = object : ForwardingSource(Buffer().write(IMAGE)) {
         override fun read(sink: Buffer, byteCount: Long): Long {
-            wasLookedAt = true
+            wasRead = true
             return super.read(sink, byteCount)
         }
     }.buffer()
 
     override fun contentType(): MediaType = JPEG
 
-    override fun contentLength(): Long = PICTURE.size.toLong()
+    override fun contentLength(): Long = IMAGE.size.toLong()
 
     override fun source(): BufferedSource = content
 }

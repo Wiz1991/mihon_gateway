@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test
 import org.koin.test.get
 import kotlin.test.assertEquals
 
-class FreshAnswersTest : AndroidEnvironmentTest() {
+class RevalidateCacheTest : AndroidEnvironmentTest() {
     private val site = MockWebServer()
     private val source = FakeSource(list = {
         val client = get<NetworkHelper>().client

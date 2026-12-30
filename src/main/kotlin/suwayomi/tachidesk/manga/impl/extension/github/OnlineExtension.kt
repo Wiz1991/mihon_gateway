@@ -15,18 +15,15 @@ data class OnlineExtensionSource(
 )
 
 data class OnlineExtension(
-    val repo: String,
     val name: String,
     val pkgName: String,
-    val apkName: String,
+    val apkUrl: String,
     val lang: String,
     val versionCode: Int,
     val versionName: String,
     val isNsfw: Boolean,
-    val hasReadme: Boolean,
-    val hasChangelog: Boolean,
     val sources: List<OnlineExtensionSource>,
     val iconUrl: String,
-    val jarUrl: String? = null,
-    val signingKey: String = "",
+    val jarUrl: String?,
+    val signingKey: String,
 )

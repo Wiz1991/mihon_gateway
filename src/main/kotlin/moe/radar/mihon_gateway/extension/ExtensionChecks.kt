@@ -42,7 +42,7 @@ fun readRelease(apk: File): ExtensionRelease {
 private fun fullClassName(packageName: String, className: String): String =
     if (className.startsWith(".")) packageName + className else className
 
-fun requireOffered(release: ExtensionRelease, offer: OnlineExtension) {
+fun requireMatchesOffer(release: ExtensionRelease, offer: OnlineExtension) {
     require(release.packageName == offer.pkgName) {
         "Package name mismatch: expected ${offer.pkgName}, got ${release.packageName}"
     }
@@ -52,7 +52,7 @@ fun requireOffered(release: ExtensionRelease, offer: OnlineExtension) {
 
 fun requireEveryFileSigned(jar: File, signingKeySha256: String) {
     JarFile(jar, true).use { archive ->
-        requireNoCodeFromElsewhere(archive)
+        requireNoClassPath(archive)
         val entries = archive.entries().toList().filter { !it.isDirectory && !SIGNATURE_FILE.matches(it.name) }
         require(entries.isNotEmpty()) { "Repository JAR has no signed entries" }
         for (entry in entries) {
@@ -63,20 +63,21 @@ fun requireEveryFileSigned(jar: File, signingKeySha256: String) {
     }
 }
 
-private fun requireNoCodeFromElsewhere(archive: JarFile) {
+private fun requireNoClassPath(archive: JarFile) {
     require(archive.manifest?.mainAttributes?.getValue("Class-Path") == null) {
         "Repository JAR manifest declares a Class-Path the signature does not cover"
     }
 }
 
 private fun signersOf(archive: JarFile, entry: JarEntry): List<String> {
-    readFullySoThatJavaKnowsTheSigners(archive, entry)
+    // Java knows who signed an entry only once it was read to its end.
+    readFully(archive, entry)
     return entry.codeSigners.orEmpty()
         .flatMap { it.signerCertPath.certificates }
         .map { Hash.sha256(it.encoded) }
 }
 
-private fun readFullySoThatJavaKnowsTheSigners(archive: JarFile, entry: JarEntry) {
+private fun readFully(archive: JarFile, entry: JarEntry) {
     archive.getInputStream(entry).use { it.transferTo(OutputStream.nullOutputStream()) }
 }
 

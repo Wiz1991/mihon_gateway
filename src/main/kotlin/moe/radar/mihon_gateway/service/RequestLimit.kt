@@ -5,8 +5,8 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import io.opentelemetry.extension.kotlin.asContextElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
-import moe.radar.mihon_gateway.picture.Offline
-import moe.radar.mihon_gateway.picture.Rehearsal
+import moe.radar.mihon_gateway.image.Offline
+import moe.radar.mihon_gateway.image.DryRun
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -15,35 +15,35 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-private const val MORE_THAN_ANY_LIMIT_LETS_THROUGH_AT_ONCE = 60
-private val LONG_ENOUGH_TO_MEASURE = 1.5.seconds
+private const val MAX_TRIAL_REQUESTS = 60
+private val MIN_MEASURED_TIME = 1.5.seconds
 
-suspend fun findRequestLimit(unusedCopy: HttpSource, gatewaysClient: OkHttpClient): Int? {
+suspend fun findRequestLimit(unusedCopy: HttpSource, gatewayClient: OkHttpClient): Int? {
     val address = findFirstAddress(unusedCopy) ?: return null
-    val rehearsal = Rehearsal(unusedCopy.client, gatewaysClient)
+    val dryRun = DryRun(unusedCopy.client, gatewayClient)
     val request = GET(address, unusedCopy.headers)
 
-    return rehearsedOrNull(Offline()) { measureRequestsPerMinute { rehearsal.send(request) } }
+    return dryRunOrNull(Offline()) { measureRequestsPerMinute { dryRun.send(request) } }
 }
 
 private suspend fun findFirstAddress(source: HttpSource): HttpUrl? {
     val offline = Offline()
-    rehearsedOrNull(offline) { source.getPopularManga(page = 1) }
-    return offline.firstAddress ?: rehearsedOrNull(offline) { source.baseUrl.toHttpUrlOrNull() }
+    dryRunOrNull(offline) { source.getPopularManga(page = 1) }
+    return offline.firstAddress ?: dryRunOrNull(offline) { source.baseUrl.toHttpUrlOrNull() }
 }
 
 private fun measureRequestsPerMinute(send: () -> Unit): Int? {
     send()
     val afterFirst = TimeSource.Monotonic.markNow()
-    for (sent in 1..MORE_THAN_ANY_LIMIT_LETS_THROUGH_AT_ONCE) {
+    for (sent in 1..MAX_TRIAL_REQUESTS) {
         send()
         val elapsed = afterFirst.elapsedNow()
-        if (elapsed > LONG_ENOUGH_TO_MEASURE) return (sent * (1.minutes / elapsed)).roundToInt()
+        if (elapsed > MIN_MEASURED_TIME) return (sent * (1.minutes / elapsed)).roundToInt()
     }
     return null
 }
 
-private suspend fun <T> rehearsedOrNull(offline: Offline, attempt: suspend () -> T): T? = try {
+private suspend fun <T> dryRunOrNull(offline: Offline, attempt: suspend () -> T): T? = try {
     withContext(offline.asContextElement()) { attempt() }
 } catch (cancelled: CancellationException) {
     throw cancelled

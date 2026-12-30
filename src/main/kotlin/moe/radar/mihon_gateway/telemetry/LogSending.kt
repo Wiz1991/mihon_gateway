@@ -9,12 +9,12 @@ import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.logs.Severity
 import net.logstash.logback.stacktrace.ShortenedThrowableConverter
 
-private const val LONGEST_STACK_TRACE = 20
-private const val ANSWERS_PER_SENT_ONE = 10
+private const val MAX_STACK_TRACE_DEPTH = 20
+private const val SUCCESSES_PER_SENT_ONE = 10
 
 class LogSending : AppenderBase<ILoggingEvent>() {
     private val stackTraces = ShortenedThrowableConverter().apply {
-        maxDepthPerThrowable = LONGEST_STACK_TRACE
+        maxDepthPerThrowable = MAX_STACK_TRACE_DEPTH
         isRootCauseFirst = true
     }
 
@@ -24,13 +24,13 @@ class LogSending : AppenderBase<ILoggingEvent>() {
     }
 
     override fun append(event: ILoggingEvent) {
-        if (isAnswer(event) && !isSentForAll(event.mdcPropertyMap["traceId"])) return
+        if (isSuccess(event) && !isSampled(event.mdcPropertyMap["traceId"])) return
 
         Telemetry.openTelemetry.logsBridge.get(event.loggerName).logRecordBuilder()
             .setTimestamp(event.instant)
             .setSeverity(severityOf(event.level))
             .setSeverityText(event.level.levelStr)
-            .setBody(withoutQueries(event.formattedMessage))
+            .setBody(stripQueries(event.formattedMessage))
             .setAllAttributes(attributesOf(event))
             .emit()
     }
@@ -42,22 +42,22 @@ class LogSending : AppenderBase<ILoggingEvent>() {
             val value = it.value
             if (value is Number) put(longKey(it.key), value.toLong()) else put(stringKey(it.key), value.toString())
         }
-        if (isAnswer(event)) put(stringKey("sent"), "1 of $ANSWERS_PER_SENT_ONE")
+        if (isSuccess(event)) put(stringKey("sent"), "1 of $SUCCESSES_PER_SENT_ONE")
         event.throwableProxy?.let {
             put(stringKey("exception.type"), it.className)
-            put(stringKey("exception.message"), withoutQueries(it.message.orEmpty()))
-            put(stringKey("exception.stacktrace"), withoutQueries(stackTraces.convert(event)))
+            put(stringKey("exception.message"), stripQueries(it.message.orEmpty()))
+            put(stringKey("exception.stacktrace"), stripQueries(stackTraces.convert(event)))
         }
         build()
     }
 }
 
-private fun isAnswer(event: ILoggingEvent): Boolean =
+private fun isSuccess(event: ILoggingEvent): Boolean =
     event.keyValuePairs.orEmpty().any { it.key == Label.outcome.key && it.value == OK }
 
 /** Moe Radar chooses by the same digits, so the line of its job and ours are both sent or both not. */
-private fun isSentForAll(traceId: String?): Boolean =
-    traceId == null || traceId.takeLast(8).toLong(radix = 16) % ANSWERS_PER_SENT_ONE == 0L
+private fun isSampled(traceId: String?): Boolean =
+    traceId == null || traceId.takeLast(8).toLong(radix = 16) % SUCCESSES_PER_SENT_ONE == 0L
 
 private fun severityOf(level: Level): Severity = when (level) {
     Level.ERROR -> Severity.ERROR
