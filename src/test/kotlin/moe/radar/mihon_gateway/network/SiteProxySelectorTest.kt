@@ -4,7 +4,7 @@ import eu.kanade.tachiyomi.network.GET
 import moe.radar.mihon_gateway.test.LocalHttpProxy
 import moe.radar.mihon_gateway.test.addressWhereNobodyAnswers
 import moe.radar.mihon_gateway.test.httpsSite
-import moe.radar.mihon_gateway.test.outsideExceptThisMachine
+import moe.radar.mihon_gateway.test.publicOrLocalSockets
 import moe.radar.mihon_gateway.test.trustHttpsSite
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -25,7 +25,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-class ProxyForEachSiteTest {
+class SiteProxySelectorTest {
     private val site = httpsSite()
     private val first = LocalHttpProxy(site)
     private val second = LocalHttpProxy(site)
@@ -43,7 +43,7 @@ class ProxyForEachSiteTest {
         return OkHttpClient.Builder()
             .trustHttpsSite()
             .callTimeout(20.seconds)
-            .sendThrough(ProxyForEachSite(ProxyRotation(proxies, rotateEvery), outsideExceptThisMachine, clock))
+            .sendThrough(SiteProxySelector(ProxyRotation(proxies, rotateEvery), publicOrLocalSockets, clock))
             .build()
     }
 

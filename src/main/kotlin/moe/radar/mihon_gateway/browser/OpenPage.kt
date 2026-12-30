@@ -9,21 +9,21 @@ import moe.radar.mihon_gateway.network.ProxyServer
 import java.net.Proxy
 
 private val HEADLESS = listOf("--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage")
-private const val NO_WEBRTC_PAST_THE_PROXY = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+private const val WEBRTC_ONLY_THROUGH_PROXY = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
 private val CHROME_VERSION = Regex("""(?:Headless)?Chrome/([0-9]+)""")
 
 // Chromium shows its own user agent, with "HeadlessChrome" in it, unless the caller says which one OkHttp sends.
 fun BrowserType.openPage(proxy: ProxyServer?, userAgent: String? = null): Page {
     val options = LaunchOptions().setHeadless(true).setArgs(HEADLESS)
-    if (proxy != null) options.setProxy(addressForBrowser(proxy)).setArgs(HEADLESS + NO_WEBRTC_PAST_THE_PROXY)
+    if (proxy != null) options.setProxy(addressForBrowser(proxy)).setArgs(HEADLESS + WEBRTC_ONLY_THROUGH_PROXY)
     val ofTheContext = Browser.NewContextOptions()
     if (userAgent != null) ofTheContext.setUserAgent(userAgent)
-    return launch(options).newContext(ofTheContext).newPage().also { page -> userAgent?.let(page::agreeWithUserAgent) }
+    return launch(options).newContext(ofTheContext).newPage().also { page -> userAgent?.let(page::matchClientHints) }
 }
 
 // Chromium also tells each site, in its client hints, that it is headless and which system it runs on, whatever its user agent says.
 // So they say what the user agent says.
-private fun Page.agreeWithUserAgent(userAgent: String) {
+private fun Page.matchClientHints(userAgent: String) {
     val major = CHROME_VERSION.find(userAgent)?.groupValues?.get(1) ?: return
     val system = when {
         "Windows" in userAgent -> System("Windows", "15.0.0", "Win32", "x86", mobile = false)

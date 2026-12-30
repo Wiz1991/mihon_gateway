@@ -9,31 +9,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.extension.InstalledExtensions
 import moe.radar.mihon_gateway.network.CALLING_SOURCE
-import moe.radar.mihon_gateway.network.RefusedPage
-import moe.radar.mihon_gateway.network.RequestedWait
+import moe.radar.mihon_gateway.network.ErrorPage
+import moe.radar.mihon_gateway.network.RetryAfter
 import moe.radar.mihon_gateway.telemetry.withSpan
 
-private val threadsThatExtensionsMayBlock = Dispatchers.IO.limitedParallelism(Int.MAX_VALUE)
+private val blockingDispatcher = Dispatchers.IO.limitedParallelism(Int.MAX_VALUE)
 
 fun InstalledExtensions.requireSource(sourceId: Long): CatalogueSource =
     findSource(sourceId) ?: throw refused("Source $sourceId is not installed")
 
-suspend fun <T> askSource(
+suspend fun <T> callSource(
     source: Source,
-    question: String,
-    reasonWhenGone: FailureReason = FailureReason.UNREADABLE,
-    ask: suspend () -> T,
+    operation: String,
+    notFoundReason: FailureReason = FailureReason.UNREADABLE,
+    call: suspend () -> T,
 ): T {
-    val requestedWait = RequestedWait()
-    val refusedPage = RefusedPage()
+    val retryAfter = RetryAfter()
+    val errorPage = ErrorPage()
     return withSpan(
-        name = "source.$question",
+        name = "source.$operation",
         attributes = Attributes.builder().put("source.id", source.id).put("source.name", source.name).build(),
         logFields = mapOf("sourceId" to source.id.toString(), "sourceName" to source.name),
     ) {
-        explainFailure(explain = { siteFailure(it, source, reasonWhenGone, requestedWait, refusedPage) }) {
-            val context = Context.current().with(CALLING_SOURCE, source.id).with(requestedWait).with(refusedPage)
-            withContext(threadsThatExtensionsMayBlock + context.asContextElement()) { ask() }
+        explainFailure(explain = { siteFailure(it, source, notFoundReason, retryAfter, errorPage) }) {
+            val context = Context.current().with(CALLING_SOURCE, source.id).with(retryAfter).with(errorPage)
+            withContext(blockingDispatcher + context.asContextElement()) { call() }
         }
     }
 }

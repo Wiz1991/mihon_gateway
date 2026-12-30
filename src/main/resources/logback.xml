@@ -13,7 +13,7 @@
             </fieldNames>
 
             <jsonGeneratorDecorator class="net.logstash.logback.mask.MaskingJsonGeneratorDecorator">
-                <valueMasker class="moe.radar.mihon_gateway.telemetry.QueriesStayOutOfTheLog"/>
+                <valueMasker class="moe.radar.mihon_gateway.telemetry.QueryStrippingMasker"/>
             </jsonGeneratorDecorator>
 
             <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">

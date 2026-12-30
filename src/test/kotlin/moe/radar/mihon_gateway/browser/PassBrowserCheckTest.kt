@@ -6,7 +6,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.SiteBlockedException
 import kotlinx.coroutines.runBlocking
 import moe.radar.mihon_gateway.test.eventsLoggedDuring
-import moe.radar.mihon_gateway.test.outsideExceptThisMachine
+import moe.radar.mihon_gateway.test.publicOrLocalSockets
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -80,7 +80,7 @@ class PassBrowserCheckTest : BrowserTest() {
     @Test
     @Timeout(20)
     fun `a browser that cannot run fails the check instead of waiting forever`() {
-        val check = BrowserCheck(cookieStore, outsideExceptThisMachine, chooseProxy = { throw NoClassDefFoundError("playwright") })
+        val check = BrowserCheck(cookieStore, publicOrLocalSockets, chooseProxy = { throw NoClassDefFoundError("playwright") })
 
         assertFailsWith<NoClassDefFoundError> { check.pass(page, "gateway") }
     }

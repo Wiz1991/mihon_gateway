@@ -10,13 +10,13 @@ const val OK = "ok"
 fun outcomeOf(failure: Throwable?): String = when (failure) {
     null -> OK
     is CancellationException -> "CANCELLED"
-    else -> reasonGivenToTheCaller(failure) ?: "UNKNOWN"
+    else -> findErrorReason(failure) ?: "UNKNOWN"
 }
 
-fun reasonInWords(failure: Throwable): String =
+fun describeFailure(failure: Throwable): String =
     (failure as? StatusException)?.status?.description ?: failure.toString()
 
-fun reasonGivenToTheCaller(failure: Throwable): String? =
+fun findErrorReason(failure: Throwable): String? =
     StatusProto.fromThrowable(failure)?.detailsList.orEmpty()
         .firstOrNull { it.`is`(ErrorInfo::class.java) }
         ?.unpack(ErrorInfo::class.java)

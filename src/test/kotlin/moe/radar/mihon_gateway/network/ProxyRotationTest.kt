@@ -62,7 +62,7 @@ class ProxyRotationTest {
         assertEquals("a:1", rotation.nameOfProxyFor("one.example", minute = 0))
 
         for (case in listOf(Case(0, 1), Case(1, 6), Case(6, 21), Case(21, 36))) {
-            rotation.rest(a, START + case.unreachableAt.minutes)
+            rotation.markUnreachable(a, START + case.unreachableAt.minutes)
 
             assertEquals("b:1", rotation.nameOfProxyFor("one.example", case.unreachableAt))
             assertEquals("b:1", rotation.nameOfProxyFor("one.example", case.restsUntil - 1))
@@ -73,11 +73,11 @@ class ProxyRotationTest {
     @Test
     fun `once a proxy answered, its next rest is a short one again`() {
         val rotation = ProxyRotation(proxies, rotateEvery = null)
-        rotation.rest(a, START)
-        rotation.rest(a, START + 1.minutes)
+        rotation.markUnreachable(a, START)
+        rotation.markUnreachable(a, START + 1.minutes)
 
-        rotation.noteThatItAnswered(a)
-        rotation.rest(a, START + 6.minutes)
+        rotation.markReachable(a)
+        rotation.markUnreachable(a, START + 6.minutes)
 
         assertEquals(listOf(a), rotation.resting(START + 6.minutes))
         assertEquals(emptyList(), rotation.resting(START + 7.minutes))
@@ -87,7 +87,7 @@ class ProxyRotationTest {
     fun `many requests that find the same proxy unreachable make it rest once`() {
         val rotation = ProxyRotation(proxies, rotateEvery = null)
 
-        repeat(10) { rotation.rest(a, START) }
+        repeat(10) { rotation.markUnreachable(a, START) }
 
         assertEquals(emptyList(), rotation.resting(START + 1.minutes))
     }
@@ -95,7 +95,7 @@ class ProxyRotationTest {
     @Test
     fun `a new site does not start with a proxy that rests`() {
         val rotation = ProxyRotation(proxies, rotateEvery = null)
-        rotation.rest(a, START)
+        rotation.markUnreachable(a, START)
 
         assertEquals("b:1", rotation.nameOfProxyFor("one.example", minute = 0))
         assertEquals("b:1", rotation.nameOfProxyFor("one.example", minute = 1))
@@ -106,7 +106,7 @@ class ProxyRotationTest {
         val rotation = ProxyRotation(proxies, rotateEvery = null)
         rotation.nameOfProxyFor("one.example", minute = 0)
 
-        for (proxy in listOf(a, b, c)) rotation.rest(proxy, START)
+        for (proxy in listOf(a, b, c)) rotation.markUnreachable(proxy, START)
 
         assertEquals(null, rotation.nameOfProxyFor("one.example", minute = 0))
         assertEquals(null, rotation.nameOfProxyFor("two.example", minute = 0))

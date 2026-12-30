@@ -29,6 +29,7 @@ The port is `--port`, or else `GRPC_PORT`, or else 50051.
 | Reading manga | `GetPopularManga`, `GetLatestManga`, `SearchManga`, `ReadManga` |
 | Reading chapters | `ListPages`, `GetImage` |
 | Cookies | `SetCookies`, `GetCookies`, `ClearCookies` |
+| Imported proxies | `GetWebshareProxies`, `ImportWebshareProxies`, `RemoveWebshareProxy` |
 
 Extensions keep what a site answered for a few minutes, usually ten. `GetLatestManga` asks the site every time, because it is asked for news.
 
@@ -138,7 +139,7 @@ Extension API 1.3 to 1.6 is supported. Extensions look up by reflection which me
 
 It sends traces, metrics and the log to `OTEL_EXPORTER_OTLP_ENDPOINT`. Of the questions that went well it sends the line of every tenth, marked `sent: 1 of 10`, because there can be thousands an hour. The other standard `OTEL_*` variables work too. Without that address it sends nothing.
 
-In the folder `telemetry`, `Instruments` has all names. `CallTracing` measures a call to us, `QuestionMeasuring` a question to a source, and `SiteRequestMeasuring` a request to a site.
+In the folder `telemetry`, `Instruments` has all names. `CallTracing` measures a call to us, `SourceCallMetrics` a question to a source, and `SiteRequestMeasuring` a request to a site.
 
 | Metric | Labels | Answers |
 |---|---|---|
@@ -184,7 +185,7 @@ Docker asks it with `healthcheck.sh`, every 30 seconds. After ten checks in a ro
 |---|---|
 | `moe/radar/mihon_gateway` | `Main` starts everything, `Gateway` puts the parts together, `AndroidEnvironment` starts what extensions expect of Android |
 | `moe/radar/mihon_gateway/service` | The calls by subject, the translation to proto (`ToProto`) and of failures (`Errors`) |
-| `moe/radar/mihon_gateway/picture` | Which pictures can be loaded without us |
+| `moe/radar/mihon_gateway/image` | Which pictures can be loaded without us |
 | `moe/radar/mihon_gateway/extension` | The index, installing, checking and loading extensions |
 | `moe/radar/mihon_gateway/network` | How many requests may run at once, how long a site asked us to wait, when an answer has to be fresh, which proxy a site goes through, and that no request goes into our own network |
 | `moe/radar/mihon_gateway/telemetry` | Traces, metrics and log lines, from the caller to the site. The trace also carries the requested wait, and that an answer has to be fresh, to OkHttp's threads. |
@@ -236,7 +237,7 @@ In Moe Radar, open **Settings → Webshare** and import the HTTP proxy list from
 
 The gateway stores the list in plain text in `$DATA_DIR/webshare.txt` with owner-only permissions. Keep the data volume and backups private. Use a protected connection to the dashboard. Anyone with access to the private API or gateway can change routing.
 
-You can also configure proxies through `PROXIES` or `server.conf` and restart the gateway. These entries stay separate from the imported list and take part in the same pool. Imports cannot replace or remove them. With no proxies, leave the switch off. A source with the switch on returns `PROXY_DOWN` if the pool is empty or unreachable.
+You can also configure proxies through `PROXIES` or `server.conf` and restart the gateway. These entries stay separate from the imported list and take part in the same pool. Imports cannot replace or remove them, and when a proxy is in both, the one in the settings counts. With no proxies, leave the switch off. A source with the switch on returns `PROXY_DOWN` if the pool is empty or unreachable.
 
 **Upgrade** — Previously, setting `PROXIES` or `proxies` sent all requests through the pool. To keep that behavior, set `server.network.proxyByDefault = true` before upgrading. Set `rotateEveryMinutes = 0` to retain the previous fixed assignments.
 

@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.network.interceptor
 
-import moe.radar.mihon_gateway.network.ProxyForEachSite
-import moe.radar.mihon_gateway.network.RequestedWait
-import moe.radar.mihon_gateway.network.noteIfRefused
+import moe.radar.mihon_gateway.network.SiteProxySelector
+import moe.radar.mihon_gateway.network.RetryAfter
+import moe.radar.mihon_gateway.network.noteErrorPage
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -19,7 +19,7 @@ import kotlin.time.TimeSource
 private const val FORBIDDEN = 403
 private const val UNAVAILABLE = 503
 private val PAUSE_WITHOUT_RETRY_AFTER = 1.minutes
-private const val MOST_BYTES_READ = 64L * 1024
+private const val MAX_BYTES_READ = 64L * 1024
 private val RAY_ID = Regex("[0-9a-fA-F]{16}(-[A-Z]{3})?")
 private val CLOUDFLARE_PAGES = listOf("cdn-cgi/challenge-platform/h/", "Attention Required! | Cloudflare", "you have been blocked")
 
@@ -44,7 +44,7 @@ class CloudflareInterceptor(
 
     private val pauses = mutableMapOf<Origin, Pause>()
     private fun HttpUrl.origin(proxied: Boolean) = Origin(scheme, host, port, proxied)
-    private fun Interceptor.Chain.proxied() = proxy != Proxy.NO_PROXY && proxySelector is ProxyForEachSite
+    private fun Interceptor.Chain.proxied() = proxy != Proxy.NO_PROXY && proxySelector is SiteProxySelector
 
     // Check again just before sending. Redirects and calls queued by an extension can reach a paused site.
     val networkInterceptor = Interceptor { chain ->
@@ -59,7 +59,7 @@ class CloudflareInterceptor(
 
         val first = chain.proceed(request)
         val stop = first.stoppedByCloudflare() ?: return first
-        val wait = RequestedWait()
+        val wait = RetryAfter()
         discard(first, wait)
 
         val passCheck = if (proxied) passProxyCheck else passBrowserCheck
@@ -79,13 +79,13 @@ class CloudflareInterceptor(
         throw pauseAfter(second, proxied, wait, "Cloudflare blocked the retry after the browser check passed")
     }
 
-    private fun discard(refusal: Response, wait: RequestedWait) {
+    private fun discard(refusal: Response, wait: RetryAfter) {
         wait.note(refusal)
-        noteIfRefused(refusal)
+        noteErrorPage(refusal)
         refusal.close()
     }
 
-    private fun pauseAfter(refusal: Response, proxied: Boolean, wait: RequestedWait, reason: String): SiteBlockedException {
+    private fun pauseAfter(refusal: Response, proxied: Boolean, wait: RetryAfter, reason: String): SiteBlockedException {
         val url = refusal.request.url
         val ray = refusal.header("cf-ray")?.takeIf(RAY_ID::matches)?.let { ", Ray $it" }.orEmpty()
         pause(url.origin(proxied), refusal.code, wait.seconds?.seconds ?: PAUSE_WITHOUT_RETRY_AFTER)
@@ -106,7 +106,7 @@ class CloudflareInterceptor(
         val type = body.contentType()?.subtype ?: return false
         if (READABLE.none(type::contains)) return false
         return try {
-            val start = peekBody(MOST_BYTES_READ).string()
+            val start = peekBody(MAX_BYTES_READ).string()
             CLOUDFLARE_PAGES.any { start.contains(it, ignoreCase = true) }
         } catch (_: IOException) {
             false

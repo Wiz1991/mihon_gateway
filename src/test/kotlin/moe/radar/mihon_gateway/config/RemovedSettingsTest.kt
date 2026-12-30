@@ -17,7 +17,7 @@ private val OLD_SERVER_CONF = """
     rateLimitMultiplier = 3
 """
 
-class OldSettingsTest {
+class RemovedSettingsTest {
     private fun complaint(serverConf: String = "", environment: Map<String, String> = emptyMap()): String =
         assertFailsWith<IllegalArgumentException> { readNetworkSettings(serverConf, environment) }.message!!
 

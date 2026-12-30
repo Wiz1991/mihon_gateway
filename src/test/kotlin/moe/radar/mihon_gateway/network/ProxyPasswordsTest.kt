@@ -30,7 +30,7 @@ class ProxyPasswordsTest {
         val proxies = readProxies(fromEnvironment = null, fromConfig = addresses.toList())
         return OkHttpClient.Builder()
             .trustHttpsSite()
-            .sendThrough(ProxyForEachSite(ProxyRotation(proxies, rotateEvery = null)))
+            .sendThrough(SiteProxySelector(ProxyRotation(proxies, rotateEvery = null)))
             .build()
     }
 

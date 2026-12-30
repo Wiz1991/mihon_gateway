@@ -8,7 +8,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import moe.radar.mihon_gateway.extension.InstalledExtension
 import moe.radar.mihon_gateway.network.VotedGroup
-import moe.radar.mihon_gateway.picture.PlainPicture
+import moe.radar.mihon_gateway.image.DirectImage
 import moe.radar.mihon_gateway.proto.Chapter
 import moe.radar.mihon_gateway.proto.CookieData
 import moe.radar.mihon_gateway.proto.Extension
@@ -28,43 +28,43 @@ import suwayomi.tachidesk.manga.impl.extension.github.OnlineExtension
 import kotlin.time.Instant
 import moe.radar.mihon_gateway.proto.Page as ProtoPage
 
-private const val HOW_EXTENSIONS_WRITE_NO_NUMBER = "nan"
+private const val NO_NUMBER = "nan"
 private val LOCALHOST_PLACEHOLDER = Regex("^https?://(localhost|127\\.0\\.0\\.1)(?=/)")
 private val TYPES_FROM_SPECIFIC_TO_GENERIC = listOf("manhwa", "manhua", "novel", "comic", "manga")
 
-fun toProto(offer: OnlineExtension, running: InstalledExtension?): Extension = extension {
+fun toProto(offer: OnlineExtension, installed: InstalledExtension?): Extension = extension {
     pkgName = offer.pkgName
     name = offer.name
-    versionName = running?.release?.versionName ?: offer.versionName
-    versionCode = running?.release?.versionCode ?: offer.versionCode
+    versionName = installed?.release?.versionName ?: offer.versionName
+    versionCode = installed?.release?.versionCode ?: offer.versionCode
     lang = offer.lang
     isNsfw = offer.isNsfw
-    isInstalled = running != null
-    hasUpdate = running != null && running.release.versionCode < offer.versionCode
+    isInstalled = installed != null
+    hasUpdate = installed != null && installed.release.versionCode < offer.versionCode
     iconUrl = offer.iconUrl
 }
 
-fun notOfferedToProto(running: InstalledExtension): Extension = extension {
-    pkgName = running.release.packageName
-    name = running.release.name
-    versionName = running.release.versionName
-    versionCode = running.release.versionCode
-    lang = running.sourcesById.values.map { it.lang }.distinct().singleOrNull() ?: "all"
-    isNsfw = running.release.isNsfw
+fun notOfferedToProto(installed: InstalledExtension): Extension = extension {
+    pkgName = installed.release.packageName
+    name = installed.release.name
+    versionName = installed.release.versionName
+    versionCode = installed.release.versionCode
+    lang = installed.sourcesById.values.map { it.lang }.distinct().singleOrNull() ?: "all"
+    isNsfw = installed.release.isNsfw
     isInstalled = true
 }
 
-fun toProto(from: CatalogueSource, running: InstalledExtension, icon: String): Source = source {
+fun toProto(from: CatalogueSource, installed: InstalledExtension, icon: String): Source = source {
     id = from.id
     name = from.name
     lang = from.lang
     supportsLatest = from.supportsLatest
     // Every source has the gateway's proxy switch, even when the extension offers no settings.
     isConfigurable = true
-    isNsfw = running.release.isNsfw
+    isNsfw = installed.release.isNsfw
     baseUrl = (from as? HttpSource)?.baseUrl.orEmpty()
     iconUrl = icon
-    extension = running.release.packageName
+    extension = installed.release.packageName
 }
 
 fun toProto(from: SManga, source: CatalogueSource): Manga = manga {
@@ -80,7 +80,7 @@ fun toProto(from: SManga, source: CatalogueSource): Manga = manga {
     artist = from.artist.orEmpty()
     description = from.description.orEmpty()
     genre += genres
-    type = typeAmong(genres)
+    type = findType(genres)
     status = statusName(from.status)
     contentRating = from.contentRating?.name.orEmpty().lowercase()
     language = from.language.orEmpty()
@@ -122,11 +122,11 @@ fun toProto(from: VotedGroup): GroupVotes = groupVotes {
     votes = from.score
 }
 
-fun toProto(from: Page, plainPicture: PlainPicture?): ProtoPage = page {
-    imageUrl = plainPicture?.address ?: from.imageUrl.orEmpty()
+fun toProto(from: Page, directImage: DirectImage?): ProtoPage = page {
+    imageUrl = directImage?.address ?: from.imageUrl.orEmpty()
     pageUrl = from.url
-    headers.putAll(plainPicture?.headers.orEmpty())
-    needsGateway = plainPicture == null
+    headers.putAll(directImage?.headers.orEmpty())
+    needsGateway = directImage == null
 }
 
 fun toProto(from: Cookie): CookieData = cookieData {
@@ -147,7 +147,7 @@ private fun publicUrl(url: String, source: CatalogueSource): String {
     return if (source is HttpSource && pathOnSite.startsWith("/")) source.baseUrl + pathOnSite else url
 }
 
-private fun typeAmong(genres: List<String>): String =
+private fun findType(genres: List<String>): String =
     TYPES_FROM_SPECIFIC_TO_GENERIC.firstOrNull { type -> genres.any { it.equals(type, ignoreCase = true) } }.orEmpty()
 
 private fun statusName(status: Int): String = when (status) {
@@ -166,7 +166,7 @@ private fun chapterNumber(chapter: SChapter): String {
 }
 
 private fun emptyWhenNoNumber(text: String?): String =
-    if (text.equals(HOW_EXTENSIONS_WRITE_NO_NUMBER, ignoreCase = true)) "" else text.orEmpty()
+    if (text.equals(NO_NUMBER, ignoreCase = true)) "" else text.orEmpty()
 
 private fun emptyWhenNegativeOrInfinite(number: Float): String =
     if (number < 0 || !number.isFinite()) "" else number.toBigDecimal().stripTrailingZeros().toPlainString()

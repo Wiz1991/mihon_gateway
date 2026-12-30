@@ -6,7 +6,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import io.opentelemetry.extension.kotlin.asContextElement
 import kotlinx.coroutines.withContext
 import moe.radar.mihon_gateway.extension.InstalledExtensions
-import moe.radar.mihon_gateway.network.FreshAnswers
+import moe.radar.mihon_gateway.network.RevalidateCache
 import moe.radar.mihon_gateway.network.GroupVotes
 import moe.radar.mihon_gateway.proto.GetLatestMangaRequest
 import moe.radar.mihon_gateway.proto.GetLatestMangaResponse
@@ -23,12 +23,12 @@ import moe.radar.mihon_gateway.proto.searchMangaResponse
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
-class MangaCalls(private val installed: InstalledExtensions, private val places: SourcePlaces) {
+class MangaCalls(private val installed: InstalledExtensions, private val callLimiter: SourceCallLimiter) {
     private val beingRead = ConcurrentHashMap.newKeySet<Pair<Long, String>>()
 
     suspend fun popular(request: GetPopularMangaRequest): GetPopularMangaResponse {
         val source = installed.requireSource(request.sourceId)
-        return places.askSourceUnlessBusy(source, "popular") {
+        return callLimiter.callSourceUnlessBusy(source, "popular") {
             val list = readList(request.page) { source.getPopularManga(request.page) }
             getPopularMangaResponse {
                 manga += list.mangas.map { toProto(it, source) }
@@ -40,9 +40,9 @@ class MangaCalls(private val installed: InstalledExtensions, private val places:
     suspend fun latest(request: GetLatestMangaRequest): GetLatestMangaResponse {
         val source = installed.requireSource(request.sourceId)
         if (!source.supportsLatest) throw refused("${source.name} has no list of latest updates")
-        return places.askSourceUnlessBusy(source, "latest") {
+        return callLimiter.callSourceUnlessBusy(source, "latest") {
             val list = readList(request.page) {
-                withContext(FreshAnswers.asContextElement()) { source.getLatestUpdates(request.page) }
+                withContext(RevalidateCache.asContextElement()) { source.getLatestUpdates(request.page) }
             }
             getLatestMangaResponse {
                 manga += list.mangas.map { toProto(it, source) }
@@ -53,7 +53,7 @@ class MangaCalls(private val installed: InstalledExtensions, private val places:
 
     suspend fun search(request: SearchMangaRequest): SearchMangaResponse {
         val source = installed.requireSource(request.sourceId)
-        return places.askSourceUnlessBusy(source, "search") {
+        return callLimiter.callSourceUnlessBusy(source, "search") {
             val list = readList(request.page) {
                 source.getSearchManga(request.page, request.query, source.getFilterList())
             }
@@ -76,22 +76,22 @@ class MangaCalls(private val installed: InstalledExtensions, private val places:
 
     private suspend fun readFromSite(request: ReadMangaRequest): ReadMangaResponse {
         val source = installed.requireSource(request.sourceId)
-        val asked = SManga.create().apply {
+        val known = SManga.create().apply {
             url = request.mangaUrl
             title = request.mangaTitle
             memo = parseMemo(request.memo).withoutChapterNotes()
         }
-        return places.askSourceUnlessBusy(source, "read", reasonWhenGone = FailureReason.SITE_NOT_FOUND) {
+        return callLimiter.callSourceUnlessBusy(source, "read", notFoundReason = FailureReason.SITE_NOT_FOUND) {
             val votes = GroupVotes()
             val update = withContext(votes.asContextElement()) {
                 source.getMangaUpdate(
-                    asked,
+                    known,
                     chapters = emptyList(),
                     fetchDetails = request.details,
                     fetchChapters = true,
                 )
             }
-            val read = update.manga.apply { fillInWhatTheExtensionLeftOut(request) }
+            val read = update.manga.apply { fillMissingFields(request) }
             val now = Clock.System.now()
             readMangaResponse {
                 manga = if (request.details) toProto(read, source) else urlAndMemoToProto(read)
@@ -113,7 +113,7 @@ private suspend fun readList(page: Int, read: suspend () -> MangasPage): MangasP
 
 private fun isPastTheLastPage(failure: HttpException, page: Int): Boolean = failure.code == 404 && page > 1
 
-private fun SManga.fillInWhatTheExtensionLeftOut(request: ReadMangaRequest) {
+private fun SManga.fillMissingFields(request: ReadMangaRequest) {
     if (isMissing { url }) url = request.mangaUrl
     if (isMissing { title }) title = request.mangaTitle
     if (memo.isEmpty()) memo = parseMemo(request.memo)

@@ -2,19 +2,19 @@ package moe.radar.mihon_gateway.browser
 
 import com.microsoft.playwright.CDPSession
 import com.microsoft.playwright.Page
-import moe.radar.mihon_gateway.network.LeadsInside
-import moe.radar.mihon_gateway.network.OutsideOnly
+import moe.radar.mihon_gateway.network.PrivateAddressException
+import moe.radar.mihon_gateway.network.PublicSocketFactory
 import moe.radar.mihon_gateway.network.ProxyServer
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import xyz.nulldev.androidcompat.webkit.WebDocument
 import java.util.Base64
 
-fun Page.openDocument(document: WebDocument, outside: OutsideOnly, proxy: ProxyServer?) {
+fun Page.openDocument(document: WebDocument, outside: PublicSocketFactory, proxy: ProxyServer?) {
     val body = document.data
     val hasBase = document.url.toHttpUrlOrNull() != null
     if (body != null || document.url.startsWith("data:") || proxy?.login != null) {
         val session = context().newCDPSession(this)
-        if (proxy?.login != null) session.givePasswordOnlyTo(proxy)
+        if (proxy?.login != null) session.answerProxyLogin(proxy)
         val supplied = document.takeIf { hasBase && body != null }
         session.handleRequests(supplied, outside, proxy?.login != null)
     }
@@ -26,7 +26,7 @@ fun Page.openDocument(document: WebDocument, outside: OutsideOnly, proxy: ProxyS
     }
 }
 
-private fun CDPSession.handleRequests(supplied: WebDocument?, outside: OutsideOnly, authenticate: Boolean) {
+private fun CDPSession.handleRequests(supplied: WebDocument?, outside: PublicSocketFactory, authenticate: Boolean) {
     var pending = supplied
     on("Fetch.requestPaused") { request ->
         val address = request["request"].asJsonObject["url"].asString.toHttpUrlOrNull()
@@ -38,9 +38,9 @@ private fun CDPSession.handleRequests(supplied: WebDocument?, outside: OutsideOn
             return@on
         }
         try {
-            address?.let { outside.requireOutside(it.host) }
+            address?.let { outside.requirePublic(it.host) }
             send("Fetch.continueRequest", json("requestId" to id))
-        } catch (_: LeadsInside) {
+        } catch (_: PrivateAddressException) {
             send("Fetch.failRequest", json("requestId" to id, "errorReason" to "BlockedByClient"))
         }
     }

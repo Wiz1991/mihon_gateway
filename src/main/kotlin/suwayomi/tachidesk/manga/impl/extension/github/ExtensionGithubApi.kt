@@ -30,25 +30,25 @@ object ExtensionGithubApi {
     private const val MAX_BYTES = 16 * 1024 * 1024
     private const val MAX_HOPS = 5
 
-    private val client by lazy { plain(network.client) }
+    private val client by lazy { withoutRedirects(network.client) }
 
     /**
      * An index and the artifacts it names are the only trust anchor there is, so they may not
      * travel in the clear: a plaintext hop lets anyone on the path publish their own signing key.
      */
-    fun secure(url: String) {
+    fun requireHttps(url: String) {
         val parsed = url.toHttpUrl()
         require(parsed.isHttps || parsed.host in loopback) { "Extension URL must use https: $url" }
     }
 
     /** OkHttp checks nothing about a redirect target, so extension fetches follow hops by hand. */
-    fun plain(client: OkHttpClient): OkHttpClient =
+    fun withoutRedirects(client: OkHttpClient): OkHttpClient =
         client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
-    suspend fun hop(client: OkHttpClient, request: Request): Response {
+    suspend fun requestFollowingRedirects(client: OkHttpClient, request: Request): Response {
         var current = request
         repeat(MAX_HOPS) {
-            secure(current.url.toString())
+            requireHttps(current.url.toString())
             val response = send(client.newCall(current))
             val location = if (response.isRedirect) response.header("Location") else null
             if (location == null) return response
@@ -72,8 +72,6 @@ object ExtensionGithubApi {
         continuation.invokeOnCancellation { runCatching { call.cancel() } }
     }
 
-    fun base(repo: String): String = repo.toHttpUrl().toString()
-
     internal fun supports(version: String): Boolean {
         val parts = version.split('.')
         return parts.size in 2..3 && parts[0] == "1" &&
@@ -81,8 +79,7 @@ object ExtensionGithubApi {
     }
 
     suspend fun findExtensions(repo: String): List<OnlineExtension> {
-        val bytes = download(repo)
-        val index = index(bytes, repo)
+        val index = parseIndex(download(repo), repo)
         val list = when (index.extensionsCase) {
             Store.Index.ExtensionsCase.EXTENSIONLIST -> index.extensionList
             Store.Index.ExtensionsCase.EXTENSIONLISTURL -> {
@@ -95,11 +92,11 @@ object ExtensionGithubApi {
             }
             else -> error("Extension index has no extension list")
         }
-        return extensions(list, repo, index.signingKey)
+        return readExtensions(list, repo, index.signingKey)
     }
 
     private suspend fun download(url: String): ByteArray {
-        return hop(client, GET(url)).use {
+        return requestFollowingRedirects(client, GET(url)).use {
             check(it.isSuccessful) { "Extension index request failed: HTTP ${it.code}" }
             val bytes = it.body.byteStream().readNBytes(MAX_BYTES + 1)
             require(bytes.size <= MAX_BYTES) { "Extension index exceeds 16 MiB" }
@@ -116,7 +113,7 @@ object ExtensionGithubApi {
         }
     }
 
-    private fun index(bytes: ByteArray, repo: String): Store.Index {
+    private fun parseIndex(bytes: ByteArray, repo: String): Store.Index {
         val binary = repo.toHttpUrl().encodedPath.endsWith(".pb")
         require(binary || !bytes.toString(Charsets.UTF_8).trimStart().startsWith("[")) {
             "Legacy array repository index publishes no signing key and no JVM JAR"
@@ -129,12 +126,12 @@ object ExtensionGithubApi {
 
     /** Offline parser uses the same path as network ingestion. Linked lists are fetched separately. */
     internal fun parse(bytes: ByteArray, repo: String): List<OnlineExtension> {
-        val index = index(bytes, repo)
+        val index = parseIndex(bytes, repo)
         require(index.hasExtensionList()) { "Extension index has no inline extension list" }
-        return extensions(index.extensionList, repo, index.signingKey)
+        return readExtensions(index.extensionList, repo, index.signingKey)
     }
 
-    private fun extensions(list: Store.ExtensionList, repo: String, signingKey: String): List<OnlineExtension> {
+    private fun readExtensions(list: Store.ExtensionList, repo: String, signingKey: String): List<OnlineExtension> {
         val seen = mutableSetOf<String>()
         return list.extensionsList.filter { supports(it.extensionLib) }.mapNotNull { ext ->
             runCatching {
@@ -143,12 +140,13 @@ object ExtensionGithubApi {
                 require(seen.add(ext.packageName)) { "Duplicate extension package" }
                 val languages = ext.sourcesList.map { it.language }.distinct()
                 OnlineExtension(
-                    repo = base(repo), name = ext.name,
-                    pkgName = ext.packageName, apkName = resolve(repo, ext.resources.apkUrl),
-                    lang = languages.singleOrNull() ?: "all", versionCode = ext.versionCode.toInt(),
+                    name = ext.name,
+                    pkgName = ext.packageName,
+                    apkUrl = resolve(repo, ext.resources.apkUrl),
+                    lang = languages.singleOrNull() ?: "all",
+                    versionCode = ext.versionCode.toInt(),
                     versionName = ext.versionName,
                     isNsfw = ext.contentWarningValue >= Store.ContentWarning.CONTENT_WARNING_MIXED_VALUE,
-                    hasReadme = false, hasChangelog = false,
                     iconUrl = resolve(repo, ext.resources.iconUrl),
                     jarUrl = ext.resources.jarUrl.takeIf { it.isNotBlank() }?.let { resolve(repo, it) },
                     sources = ext.sourcesList.map { OnlineExtensionSource(it.name, it.language, it.id, it.homeUrl) },

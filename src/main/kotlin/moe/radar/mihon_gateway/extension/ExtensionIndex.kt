@@ -13,13 +13,13 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private const val KEIYOUSHI_INDEX = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"
-private val HOW_LONG_GITHUB_LETS_US_CACHE = 5.minutes
-private val PAUSE_AFTER_A_FAILURE = 1.minutes
-private val LONGEST_DOWNLOAD = 20.seconds
+private val GITHUB_CACHE_TIME = 5.minutes
+private val PAUSE_AFTER_FAILURE = 1.minutes
+private val DOWNLOAD_TIMEOUT = 20.seconds
 
 class ExtensionIndex(
     private val url: String = KEIYOUSHI_INDEX,
-    private val maxAge: Duration = HOW_LONG_GITHUB_LETS_US_CACHE,
+    private val maxAge: Duration = GITHUB_CACHE_TIME,
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -37,15 +37,15 @@ class ExtensionIndex(
 
     fun find(packageName: String): OnlineExtension? = offers.find { it.pkgName == packageName }
 
-    suspend fun refreshUnlessItJustFailed() {
-        if (failedAt.wasWithinTheLast(PAUSE_AFTER_A_FAILURE)) return
-        refreshWhenOld()
+    suspend fun refreshUnlessJustFailed() {
+        if (failedAt.isWithin(PAUSE_AFTER_FAILURE)) return
+        refreshIfStale()
     }
 
-    suspend fun refreshWhenOld() {
-        if (readAt.wasWithinTheLast(maxAge)) return
+    suspend fun refreshIfStale() {
+        if (readAt.isWithin(maxAge)) return
         try {
-            offers = withTimeout(LONGEST_DOWNLOAD) { ExtensionGithubApi.findExtensions(url) }
+            offers = withTimeout(DOWNLOAD_TIMEOUT) { ExtensionGithubApi.findExtensions(url) }
             readAt = TimeSource.Monotonic.markNow()
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
@@ -55,4 +55,4 @@ class ExtensionIndex(
     }
 }
 
-private fun TimeMark?.wasWithinTheLast(time: Duration): Boolean = this != null && elapsedNow() < time
+private fun TimeMark?.isWithin(time: Duration): Boolean = this != null && elapsedNow() < time

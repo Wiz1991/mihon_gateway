@@ -18,24 +18,24 @@ import moe.radar.mihon_gateway.service.MangaCalls
 import moe.radar.mihon_gateway.service.MangaSourceService
 import moe.radar.mihon_gateway.service.PageCalls
 import moe.radar.mihon_gateway.service.SourceCalls
-import moe.radar.mihon_gateway.service.SourcePlaces
+import moe.radar.mihon_gateway.service.SourceCallLimiter
 import moe.radar.mihon_gateway.telemetry.CallTracingInterceptor
 import moe.radar.mihon_gateway.telemetry.TraceInCoroutineInterceptor
 import java.io.File
 import java.time.Duration
 
-private val ONCE_NO_CALL_RUNS = Duration.ofMillis(1)
-private val LONGEST_WAIT_FOR_RUNNING_CALLS = Duration.ofSeconds(5)
+private val SHUTDOWN_QUIET_PERIOD = Duration.ofMillis(1)
+private val SHUTDOWN_TIMEOUT = Duration.ofSeconds(5)
 
 class Gateway(network: NetworkHelper, extensionsFolder: File, val index: ExtensionIndex = ExtensionIndex()) {
     val installed = InstalledExtensions()
     val installer = ExtensionInstaller(extensionsFolder, index, installed, ExtensionDownload(network.client))
-    private val places = SourcePlaces()
+    private val callLimiter = SourceCallLimiter()
     val service = MangaSourceService(
         extensions = ExtensionCalls(index, installed, installer),
         sources = SourceCalls(index, installed, installer, network),
-        manga = MangaCalls(installed, places),
-        pages = PageCalls(installed, places, network.client),
+        manga = MangaCalls(installed, callLimiter),
+        pages = PageCalls(installed, callLimiter, network.client),
         cookies = CookieCalls(network.cookieStore),
         proxies = network.proxyPool,
     )
@@ -60,7 +60,7 @@ class Gateway(network: NetworkHelper, extensionsFolder: File, val index: Extensi
             .http(port)
             .service(grpc)
             .service(healthWithoutTelemetry())
-            .gracefulShutdownTimeout(ONCE_NO_CALL_RUNS, LONGEST_WAIT_FOR_RUNNING_CALLS)
+            .gracefulShutdownTimeout(SHUTDOWN_QUIET_PERIOD, SHUTDOWN_TIMEOUT)
             .build()
     }
 

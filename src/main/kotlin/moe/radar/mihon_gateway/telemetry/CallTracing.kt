@@ -46,7 +46,7 @@ class CallTracingInterceptor : ServerInterceptor {
 
 class TraceInCoroutineInterceptor : CoroutineContextServerInterceptor() {
     override fun coroutineContext(call: ServerCall<*, *>, headers: Metadata) =
-        traceAndLogFieldsOnEveryThread(TRACE.get())
+        tracingContext(TRACE.get())
 }
 
 private class TracedCall<Request, Response>(
@@ -60,7 +60,7 @@ private class TracedCall<Request, Response>(
         val labels = labelsOf(status)
         Telemetry.instruments.callDuration.record(start.elapsedNow(), labels, trace)
         span.setAllAttributes(labels)
-        if (!status.isOk) span.setStatus(StatusCode.ERROR, withoutQueries(status.description.orEmpty()))
+        if (!status.isOk) span.setStatus(StatusCode.ERROR, stripQueries(status.description.orEmpty()))
         if (status.code == Status.Code.UNKNOWN) logUnplannedFailure(status)
         span.end()
         super.close(status, trailers)

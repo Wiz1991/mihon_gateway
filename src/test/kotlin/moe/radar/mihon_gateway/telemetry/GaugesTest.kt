@@ -31,7 +31,7 @@ class GaugesTest : AndroidEnvironmentTest() {
     @Test
     fun `every proxy says whether it rests`() {
         val oneRests = object : ProxyUse by NoProxies {
-            override fun restsNowByName() = mapOf("a.test:1" to true, "b.test:2" to false)
+            override fun restingByName() = mapOf("a.test:1" to true, "b.test:2" to false)
         }
 
         startGauges(gateway.installed, oneRests)

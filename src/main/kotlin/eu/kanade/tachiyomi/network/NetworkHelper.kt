@@ -16,21 +16,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import moe.radar.mihon_gateway.browser.BrowserCheck
 import moe.radar.mihon_gateway.browser.BrowserScreenshots
 import moe.radar.mihon_gateway.config.NetworkConfigModule
-import moe.radar.mihon_gateway.network.FreshAnswersInterceptor
+import moe.radar.mihon_gateway.network.RevalidateCacheInterceptor
 import moe.radar.mihon_gateway.network.GroupVotesInterceptor
-import moe.radar.mihon_gateway.network.OutsideOnly
+import moe.radar.mihon_gateway.network.PublicSocketFactory
 import moe.radar.mihon_gateway.network.ProxyDown
 import moe.radar.mihon_gateway.network.ProxyPool
-import moe.radar.mihon_gateway.network.RefusedPageInterceptor
-import moe.radar.mihon_gateway.network.RequestedWaitInterceptor
+import moe.radar.mihon_gateway.network.ErrorPageInterceptor
+import moe.radar.mihon_gateway.network.RetryAfterInterceptor
 import moe.radar.mihon_gateway.network.SourceProxies
 import moe.radar.mihon_gateway.network.dispatcherWithLimitPerHostOnly
-import moe.radar.mihon_gateway.network.letJavaAnswerSocksProxies
+import moe.radar.mihon_gateway.network.registerSocksPasswords
 import moe.radar.mihon_gateway.network.watchProxies
-import moe.radar.mihon_gateway.picture.OfflineInterceptor
+import moe.radar.mihon_gateway.image.OfflineInterceptor
 import moe.radar.mihon_gateway.telemetry.SiteRequestTracing
 import okhttp3.Cache
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import xyz.nulldev.ts.config.ApplicationRootDir
 import xyz.nulldev.ts.config.GlobalConfigManager
 import java.net.CookieHandler
@@ -44,19 +46,14 @@ import javax.net.SocketFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+private const val CACHE_BYTES = 5L * 1024 * 1024
+
 class NetworkHelper(
     context: Context,
-    val outsideOnly: OutsideOnly = OutsideOnly(),
-    longestWaitForABrowserCheck: Duration = 30.seconds,
+    val publicSockets: PublicSocketFactory = PublicSocketFactory(),
+    browserCheckTimeout: Duration = 30.seconds,
     webshareFile: Path = Path.of(ApplicationRootDir, "webshare.txt"),
 ) {
-    //    private val preferences: PreferencesHelper by injectLazy()
-
-//    private val cacheDir = File(context.cacheDir, "network_cache")
-
-//    private val cacheSize = 5L * 1024 * 1024 // 5 MiB
-
-    // Tachidesk -->
     val cookieStore = PersistentCookieStore(context)
 
     init {
@@ -64,10 +61,9 @@ class NetworkHelper(
             CookieManager(cookieStore, CookiePolicy.ACCEPT_ALL),
         )
     }
-    // Tachidesk <--
 
     private val network = GlobalConfigManager.module<NetworkConfigModule>()
-    val proxyPool = ProxyPool(network.proxies, network.rotateEvery, outsideOnly, webshareFile)
+    val proxyPool = ProxyPool(network.proxies, network.rotateEvery, publicSockets, webshareFile)
     val proxies get() = proxyPool.current
 
     val sourceProxies = SourceProxies(
@@ -76,11 +72,11 @@ class NetworkHelper(
         proxyPool,
     )
     private val screenshots = BrowserScreenshots(network.browserScreenshots)
-    private val directCheck = BrowserCheck(cookieStore, outsideOnly, { null }, longestWaitForABrowserCheck, screenshots)
+    private val directCheck = BrowserCheck(cookieStore, publicSockets, { null }, browserCheckTimeout, screenshots)
     private val proxyCheck = BrowserCheck(
-        cookieStore, outsideOnly,
-        { host -> proxies?.firstThatAnswers(host) ?: throw ProxyDown("No proxies configured") },
-        longestWaitForABrowserCheck, screenshots,
+        cookieStore, publicSockets,
+        { host -> proxies?.findReachableProxy(host) ?: throw ProxyDown("No proxies configured") },
+        browserCheckTimeout, screenshots,
     )
 
     private val userAgent =
@@ -92,75 +88,55 @@ class NetworkHelper(
 
     fun defaultUserAgentProvider(): String = userAgent.value
 
-    private val baseClientBuilder: OkHttpClient.Builder
-        get() {
-            val builder =
-                OkHttpClient
-                    .Builder()
-                    .cookieJar(PersistentCookieJar(cookieStore))
-                    .dispatcher(dispatcherWithLimitPerHostOnly())
-                    .connectTimeout(30, TimeUnit.SECONDS)
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .callTimeout(2, TimeUnit.MINUTES)
-                    .cache(
-                        Cache(
-                            directory = Files.createTempDirectory("tachidesk_network_cache").toFile(),
-                            maxSize = 5L * 1024 * 1024, // 5 MiB
-                        ),
-                    ).addInterceptor(UncaughtExceptionInterceptor())
-                    .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
-
-            val tracing = SiteRequestTracing(proxyPool)
-            builder.eventListenerFactory(tracing).addInterceptor(tracing)
-            builder.addInterceptor(FreshAnswersInterceptor())
-            builder.addInterceptor(GroupVotesInterceptor())
-            builder.addInterceptor(OfflineInterceptor())
-            builder.addNetworkInterceptor(RequestedWaitInterceptor())
-
-            builder.addInterceptor { chain ->
-                val pool = sourceProxies.forCall()
-                val route = when {
-                    pool != null -> chain.withProxy(null).withProxySelector(pool)
-                        .withProxyAuthenticator(pool.passwords)
-                        .withSocketFactory(SocketFactory.getDefault())
-                    proxies != null -> chain.withProxy(Proxy.NO_PROXY).withSocketFactory(outsideOnly)
-                    else -> chain
-                }
-                route.proceed(chain.request())
-            }
-            // Extensions find this interceptor by its class when they build their own clients.
-            val protection = CloudflareInterceptor(
-                userAgent = ::defaultUserAgentProvider,
-                passBrowserCheck = if (network.passBrowserChecks) directCheck::pass else null,
-                passProxyCheck = if (network.passBrowserChecks) proxyCheck::pass else null,
-            )
-            builder.addInterceptor(protection)
-            builder.addNetworkInterceptor(protection.networkInterceptor)
-            builder.addInterceptor(RefusedPageInterceptor())
-
-            if (network.proxies.isNotEmpty()) letJavaAnswerSocksProxies(network.proxies)
-            builder.socketFactory(outsideOnly).watchProxies()
-
-            // when (preferences.dohProvider().get()) {
-            //     PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
-            //     PREF_DOH_GOOGLE -> builder.dohGoogle()
-            //     PREF_DOH_ADGUARD -> builder.dohAdGuard()
-            //     PREF_DOH_QUAD9 -> builder.dohQuad9()
-            //     PREF_DOH_ALIDNS -> builder.dohAliDNS()
-            //     PREF_DOH_DNSPOD -> builder.dohDNSPod()
-            //     PREF_DOH_360 -> builder.doh360()
-            //     PREF_DOH_QUAD101 -> builder.dohQuad101()
-            //     PREF_DOH_MULLVAD -> builder.dohMullvad()
-            //     PREF_DOH_CONTROLD -> builder.dohControlD()
-            //     PREF_DOH_NJALLA -> builder.dohNajalla()
-            //     PREF_DOH_SHECAN -> builder.dohShecan()
-            // }
-
-            return builder
-        }
-
-//    val client by lazy { baseClientBuilder.cache(Cache(cacheDir, cacheSize)).build() }
-    val client by lazy { baseClientBuilder.build() }
+    val client by lazy { createClient() }
 
     val cloudflareClient by lazy { client }
+
+    private fun createClient(): OkHttpClient {
+        if (network.proxies.isNotEmpty()) registerSocksPasswords(network.proxies)
+        val tracing = SiteRequestTracing(proxyPool)
+        val cloudflare = createCloudflareInterceptor()
+
+        return OkHttpClient.Builder()
+            .cookieJar(PersistentCookieJar(cookieStore))
+            .dispatcher(dispatcherWithLimitPerHostOnly())
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(2, TimeUnit.MINUTES)
+            .cache(Cache(directory = Files.createTempDirectory("tachidesk_network_cache").toFile(), maxSize = CACHE_BYTES))
+            .eventListenerFactory(tracing)
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            .addInterceptor(tracing)
+            .addInterceptor(RevalidateCacheInterceptor())
+            .addInterceptor(GroupVotesInterceptor())
+            .addInterceptor(OfflineInterceptor())
+            .addInterceptor(::proceedOnRouteOfSource)
+            .addInterceptor(cloudflare)
+            .addInterceptor(ErrorPageInterceptor())
+            .addNetworkInterceptor(RetryAfterInterceptor())
+            .addNetworkInterceptor(cloudflare.networkInterceptor)
+            .socketFactory(publicSockets)
+            .watchProxies()
+            .build()
+    }
+
+    // Extensions find this interceptor by its class when they build their own clients.
+    private fun createCloudflareInterceptor() = CloudflareInterceptor(
+        userAgent = ::defaultUserAgentProvider,
+        passBrowserCheck = if (network.passBrowserChecks) directCheck::pass else null,
+        passProxyCheck = if (network.passBrowserChecks) proxyCheck::pass else null,
+    )
+
+    private fun proceedOnRouteOfSource(chain: Interceptor.Chain): Response {
+        val pool = sourceProxies.forCall()
+        val route = when {
+            pool != null -> chain.withProxy(null).withProxySelector(pool)
+                .withProxyAuthenticator(pool.passwords)
+                .withSocketFactory(SocketFactory.getDefault())
+            proxies != null -> chain.withProxy(Proxy.NO_PROXY).withSocketFactory(publicSockets)
+            else -> chain
+        }
+        return route.proceed(chain.request())
+    }
 }

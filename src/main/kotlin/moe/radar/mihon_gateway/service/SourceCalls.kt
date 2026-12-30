@@ -40,18 +40,18 @@ class SourceCalls(
 ) {
     private val logger = KotlinLogging.logger {}
 
-    private val whileItsPreferencesChange = ConcurrentHashMap<Long, ReentrantLock>()
+    private val preferenceLocks = ConcurrentHashMap<Long, ReentrantLock>()
 
     fun list(): ListSourcesResponse = listSourcesResponse {
         sources += installed.all().flatMap { extension ->
-            extension.sourcesById.values.mapNotNull { toProtoOrLeaveOut(it, extension) }
+            extension.sourcesById.values.mapNotNull { toProtoOrNull(it, extension) }
         }
     }
 
     suspend fun preferences(sourceId: Long): GetSourcePreferencesResponse {
         val source = installed.requireSource(sourceId)
         val own = if (source is ConfigurableSource) {
-            logFailure { askSource(source, "preferences") { toProto(preferenceScreen(source)) } }
+            logFailure { callSource(source, "preferences") { toProto(preferenceScreen(source)) } }
         } else {
             GetSourcePreferencesResponse.getDefaultInstance()
         }
@@ -70,25 +70,25 @@ class SourceCalls(
             installed.requireSource(request.sourceId)
             if (!request.hasBoolValue()) throw refused("$PROXY_ROTATION takes a boolean")
             logFailure {
-                explainFailure(::refusedBecauseOf) { network.sourceProxies.setEnabled(request.sourceId, request.boolValue) }
+                explainFailure(::toRefusal) { network.sourceProxies.setEnabled(request.sourceId, request.boolValue) }
             }
             return preferences(request.sourceId)
         }
         val source = requireConfigurable(request.sourceId)
-        val screen = logFailure { askSource(source, "preferences") { preferenceScreen(source) } }
+        val screen = logFailure { callSource(source, "preferences") { preferenceScreen(source) } }
         val preference = screen.preferences.find { it.key == request.key }
             ?: throw refused("Source ${request.sourceId} has no preference '${request.key}'")
-        val value = valueFor(preference, request)
+        val value = readValue(preference, request)
 
-        logFailure { explainFailure(::refusedBecauseOf) { changeAndRestart(source, preference, value) } }
+        logFailure { explainFailure(::toRefusal) { saveAndReload(source, preference, value) } }
         return preferences(request.sourceId)
     }
 
     suspend fun requestLimit(sourceId: Long): GetRequestLimitResponse {
         val source = installed.requireSource(sourceId)
         return logFailure {
-            askSource(source, "limit") {
-                val unusedCopy = installer.newCopyOf(sourceId) as? HttpSource
+            callSource(source, "limit") {
+                val unusedCopy = installer.createCopy(sourceId) as? HttpSource
                 getRequestLimitResponse {
                     requestsPerMinute = unusedCopy?.let { findRequestLimit(it, network.client) } ?: NO_LIMIT
                 }
@@ -96,18 +96,18 @@ class SourceCalls(
         }
     }
 
-    private fun changeAndRestart(source: ConfigurableSource, preference: Preference, value: Any) =
-        whileItsPreferencesChange.computeIfAbsent(source.id) { ReentrantLock() }.withLock {
-            source.sourcePreferences().putBackWhenThisFails(preference.key) {
+    private fun saveAndReload(source: ConfigurableSource, preference: Preference, value: Any) =
+        preferenceLocks.computeIfAbsent(source.id) { ReentrantLock() }.withLock {
+            source.sourcePreferences().restoreOnFailure(preference.key) {
                 check(preference.callChangeListener(value)) {
                     "The extension did not accept '$value' for '${preference.key}'"
                 }
                 preference.saveNewValue(value)
-                installer.recreateSourcesWithNewPreferences(source.id)
+                installer.reloadExtensionOf(source.id)
             }
         }
 
-    private fun toProtoOrLeaveOut(source: CatalogueSource, extension: InstalledExtension): Source? {
+    private fun toProtoOrNull(source: CatalogueSource, extension: InstalledExtension): Source? {
         val packageName = extension.release.packageName
         return runCatching { toProto(source, extension, icon = index.find(packageName)?.iconUrl.orEmpty()) }
             .onFailure { logger.warn(it) { "Left out a source of $packageName, because it could not describe itself" } }
@@ -124,7 +124,7 @@ private fun preferenceScreen(source: ConfigurableSource): PreferenceScreen =
         source.setupPreferenceScreen(it)
     }
 
-private fun valueFor(preference: Preference, request: SetSourcePreferenceRequest): Any {
+private fun readValue(preference: Preference, request: SetSourcePreferenceRequest): Any {
     val (type, value) = when (request.valueCase) {
         ValueCase.BOOL_VALUE -> "Boolean" to request.boolValue
         ValueCase.STRING_VALUE -> "String" to request.stringValue
@@ -140,7 +140,7 @@ private fun valueFor(preference: Preference, request: SetSourcePreferenceRequest
     return value
 }
 
-private inline fun SharedPreferences.putBackWhenThisFails(key: String, change: () -> Unit) {
+private inline fun SharedPreferences.restoreOnFailure(key: String, change: () -> Unit) {
     val storedTexts = all.filterKeys { it == key || it.startsWith("$key.") }.mapValues { it.value.toString() }
     try {
         change()

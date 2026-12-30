@@ -30,13 +30,13 @@ class ProxyMetricsTest {
     @Test
     fun `the metrics say which proxy a request used, which one could not be reached, and which one rests`() {
         val proxies = readProxies(fromEnvironment = "http://$dead, http://user:s3cret@${works.name}", fromConfig = emptyList())
-        val proxyForEachSite = ProxyForEachSite(ProxyRotation(proxies, rotateEvery = null))
+        val siteProxies = SiteProxySelector(ProxyRotation(proxies, rotateEvery = null))
         val client = OkHttpClient.Builder()
             .trustHttpsSite()
-            .sendThrough(proxyForEachSite)
-            .eventListenerFactory(SiteRequestTracing(proxyForEachSite))
+            .sendThrough(siteProxies)
+            .eventListenerFactory(SiteRequestTracing(siteProxies))
             .build()
-        startGauges(InstalledExtensions(), proxyForEachSite)
+        startGauges(InstalledExtensions(), siteProxies)
         site.enqueue(MockResponse())
 
         client.newCall(GET("https://one.example/")).execute().close()

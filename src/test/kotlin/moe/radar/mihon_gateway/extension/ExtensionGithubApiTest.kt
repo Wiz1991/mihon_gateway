@@ -20,7 +20,7 @@ class ExtensionGithubApiTest {
         val json = ExtensionGithubApi.parse(captured("index.json"), "$repository.json")
 
         assertTrue(binary.size > 1000)
-        assertEquals(binary.map { it.copy(repo = "") }, json.map { it.copy(repo = "") })
+        assertEquals(binary, json)
         val asura = binary.single { it.pkgName.endsWith(".asurascans") }
         assertEquals("1.6.69", asura.versionName)
         assertEquals(6247824327199706550, asura.sources.single().id)
@@ -80,8 +80,8 @@ class ExtensionGithubApiTest {
 
     @Test
     fun `addresses must use https, except on this machine`() {
-        ExtensionGithubApi.secure("https://mirror.example/index.json")
-        ExtensionGithubApi.secure("http://127.0.0.1:8080/index.json")
-        assertFailsWith<IllegalArgumentException> { ExtensionGithubApi.secure("http://mirror.example/index.json") }
+        ExtensionGithubApi.requireHttps("https://mirror.example/index.json")
+        ExtensionGithubApi.requireHttps("http://127.0.0.1:8080/index.json")
+        assertFailsWith<IllegalArgumentException> { ExtensionGithubApi.requireHttps("http://mirror.example/index.json") }
     }
 }

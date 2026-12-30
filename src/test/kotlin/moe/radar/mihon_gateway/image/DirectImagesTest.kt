@@ -1,4 +1,4 @@
-package moe.radar.mihon_gateway.picture
+package moe.radar.mihon_gateway.image
 
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -32,7 +32,7 @@ import moe.radar.mihon_gateway.proto.Page as ProtoPage
 
 private const val PICTURE = "https://cdn.example.com/berserk/1.jpg"
 
-class PlainPicturesTest : AndroidEnvironmentTest() {
+class DirectImagesTest : AndroidEnvironmentTest() {
     private val site = MockWebServer()
 
     @AfterEach

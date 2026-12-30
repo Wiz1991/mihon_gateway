@@ -34,7 +34,7 @@ class CreateSdkTest {
         Telemetry.start(createSdk(settings + ("otel.exporter.otlp.protocol" to "http/protobuf")))
         Telemetry.tracer.spanBuilder("a call").startSpan().end()
         countFailedProxyConnect("a.test:1")
-        Telemetry.sendTheRestAndStop()
+        Telemetry.flushAndStop()
     }
 
     @Test

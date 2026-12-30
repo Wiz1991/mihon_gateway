@@ -8,9 +8,9 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.TimeSource.Monotonic
 
-private val REQUESTS_OF_THIS_QUESTION = ContextKey.named<RequestsOfQuestion>("requests of this question")
+private val REQUESTS_OF_SOURCE_CALL = ContextKey.named<SourceCallRequests>("requests of this source call")
 
-class RequestsOfQuestion : ImplicitContextKeyed {
+class SourceCallRequests : ImplicitContextKeyed {
     private val requests = ConcurrentLinkedQueue<SiteRequest>()
 
     val count: Int get() = requests.size
@@ -25,10 +25,10 @@ class RequestsOfQuestion : ImplicitContextKeyed {
         return timeCoveredBy(requests.map { it.startedAt..(it.endedAt ?: now) })
     }
 
-    override fun storeInContext(context: Context): Context = context.with(REQUESTS_OF_THIS_QUESTION, this)
+    override fun storeInContext(context: Context): Context = context.with(REQUESTS_OF_SOURCE_CALL, this)
 
     companion object {
-        fun of(caller: Context): RequestsOfQuestion? = caller.get(REQUESTS_OF_THIS_QUESTION)
+        fun of(caller: Context): SourceCallRequests? = caller.get(REQUESTS_OF_SOURCE_CALL)
     }
 }
 

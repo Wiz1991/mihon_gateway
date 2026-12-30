@@ -11,7 +11,7 @@ import java.util.Date
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
-class RequestedWaitTest {
+class RetryAfterTest {
     private fun secondsIn(headers: Headers): Long? {
         val refusal = Response.Builder()
             .request(Request.Builder().url("https://example.com").build())
@@ -20,7 +20,7 @@ class RequestedWaitTest {
             .message("")
             .headers(headers)
             .build()
-        return RequestedWait().apply { note(refusal) }.seconds
+        return RetryAfter().apply { note(refusal) }.seconds
     }
 
     @Test

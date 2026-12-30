@@ -13,14 +13,14 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.atomic.AtomicReference
 
-private const val GIVEN_UP = "canceled"
+private const val CANCELED = "canceled"
 private val logger = KotlinLogging.logger {}
 
 class SiteRequestMeasuring(
-    private val caller: CallerOnThisThread,
+    private val caller: CallerContext,
     private val proxies: ProxyUse,
 ) : EventListener() {
-    private val underWay = AtomicReference<SiteRequest?>()
+    private val current = AtomicReference<SiteRequest?>()
 
     @Volatile
     private lateinit var connection: Connection
@@ -39,15 +39,15 @@ class SiteRequestMeasuring(
     }
 
     override fun requestHeadersEnd(call: Call, request: Request) {
-        underWay.get()?.sent = request
+        current.get()?.sent = request
     }
 
     override fun responseHeadersEnd(call: Call, response: Response) {
-        underWay.get()?.noteAnswer(response.code)
+        current.get()?.recordResponse(response.code)
     }
 
     override fun responseBodyStart(call: Call) {
-        underWay.get()?.noteThatItsBodyIsRead()
+        current.get()?.recordBodyStart()
     }
 
     override fun responseBodyEnd(call: Call, byteCount: Long) = end()
@@ -56,25 +56,25 @@ class SiteRequestMeasuring(
 
     override fun callFailed(call: Call, ioe: IOException) = end(failure = typeOf(ioe))
 
-    override fun canceled(call: Call) = end(failure = GIVEN_UP)
+    override fun canceled(call: Call) = end(failure = CANCELED)
 
     override fun callEnd(call: Call) = end()
 
     private fun begin(site: HttpUrl, call: Call) {
         val request = SiteRequest(site, call.request())
-        if (!underWay.compareAndSet(null, request)) return
-        Telemetry.instruments.requestsUnderWay.add(1, hostLabelsOf(request))
-        RequestsOfQuestion.of(caller.trace)?.add(request)
+        if (!current.compareAndSet(null, request)) return
+        Telemetry.instruments.activeRequests.add(1, hostLabelsOf(request))
+        SourceCallRequests.of(caller.trace)?.add(request)
     }
 
     private fun noteProxy(proxy: Proxy) {
-        underWay.get()?.proxy = proxies.nameOf(proxy)
+        current.get()?.proxy = proxies.nameOf(proxy)
     }
 
     private fun end(failure: String? = null) {
-        val request = underWay.getAndSet(null) ?: return
+        val request = current.getAndSet(null) ?: return
         request.end(failure)
-        Telemetry.instruments.requestsUnderWay.add(-1, hostLabelsOf(request))
+        Telemetry.instruments.activeRequests.add(-1, hostLabelsOf(request))
         Telemetry.instruments.requestDuration.record(request.duration, labelsOf(request), caller.trace)
         withLogFields(caller.logFields) { log(request) }
     }
@@ -104,7 +104,7 @@ fun isErrorStatus(httpStatus: Int): Boolean = httpStatus >= 400
 private fun log(request: SiteRequest) = logger.atDebug {
     message = "${request.sent.method} ${request.site.host}"
     payload = buildMap {
-        put("url", withoutQueries(request.sent.url.toString()))
+        put("url", stripQueries(request.sent.url.toString()))
         request.httpStatus?.let { put("status", it) }
         errorTypeOf(request)?.let { put("error", it) }
         put("durationMs", request.duration.inWholeMilliseconds)

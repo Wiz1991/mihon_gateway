@@ -4,7 +4,7 @@ import eu.kanade.tachiyomi.App
 import eu.kanade.tachiyomi.createAppModule
 import moe.radar.mihon_gateway.browser.PlaywrightWebViewFallback
 import moe.radar.mihon_gateway.config.NetworkConfigModule
-import moe.radar.mihon_gateway.network.OutsideOnly
+import moe.radar.mihon_gateway.network.PublicSocketFactory
 import org.koin.core.context.startKoin
 import xyz.nulldev.androidcompat.AndroidCompat
 import xyz.nulldev.androidcompat.AndroidCompatInitializer
@@ -15,11 +15,11 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 fun startAndroidEnvironment(
-    outsideOnly: OutsideOnly = OutsideOnly(),
-    longestWaitForABrowserCheck: Duration = 30.seconds,
+    publicSockets: PublicSocketFactory = PublicSocketFactory(),
+    browserCheckTimeout: Duration = 30.seconds,
 ) {
     val app = App()
-    startKoin { modules(createAppModule(app, outsideOnly, longestWaitForABrowserCheck), androidCompatModule(), configManagerModule()) }
+    startKoin { modules(createAppModule(app, publicSockets, browserCheckTimeout), androidCompatModule(), configManagerModule()) }
     AndroidCompatInitializer().init(::PlaywrightWebViewFallback)
     GlobalConfigManager.registerModules(NetworkConfigModule.readFrom(GlobalConfigManager.config))
     AndroidCompat().startApp(app)

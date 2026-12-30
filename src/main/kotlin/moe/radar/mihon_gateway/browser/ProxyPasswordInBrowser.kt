@@ -8,25 +8,25 @@ import moe.radar.mihon_gateway.network.ProxyDown
 import moe.radar.mihon_gateway.network.ProxyServer
 
 private val gson = Gson()
-private val AS_WITHOUT_US = mapOf("response" to "Default")
+private val DEFAULT_RESPONSE = mapOf("response" to "Default")
 
-fun CDPSession.givePasswordOnlyTo(proxy: ProxyServer) {
+fun CDPSession.answerProxyLogin(proxy: ProxyServer) {
     val login = requireNotNull(proxy.login)
     val requestsWithPassword = mutableSetOf<String>()
     on("Fetch.authRequired") {
         if (it["authChallenge"].asJsonObject["source"].asString != "Proxy") {
-            answer(it.requestId, AS_WITHOUT_US)
+            respond(it.requestId, DEFAULT_RESPONSE)
         } else {
             if (!requestsWithPassword.add(it.requestId)) throw ProxyDown("Proxy ${proxy.name} refused our password")
-            answer(it.requestId, passwordOf(login))
+            respond(it.requestId, passwordOf(login))
         }
     }
 }
 
 internal val JsonObject.requestId: String get() = get("requestId").asString
 
-private fun CDPSession.answer(requestId: String, answer: Map<String, String>) =
-    send("Fetch.continueWithAuth", json("requestId" to requestId, "authChallengeResponse" to answer))
+private fun CDPSession.respond(requestId: String, response: Map<String, String>) =
+    send("Fetch.continueWithAuth", json("requestId" to requestId, "authChallengeResponse" to response))
 
 private fun passwordOf(login: Login) =
     mapOf("response" to "ProvideCredentials", "username" to login.user, "password" to login.password)

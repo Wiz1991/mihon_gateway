@@ -7,7 +7,7 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.model.MangasPage
 import kotlinx.coroutines.runBlocking
 import moe.radar.mihon_gateway.Gateway
-import moe.radar.mihon_gateway.network.OutsideOnly
+import moe.radar.mihon_gateway.network.PublicSocketFactory
 import moe.radar.mihon_gateway.proto.Empty
 import moe.radar.mihon_gateway.proto.getPopularMangaRequest
 import moe.radar.mihon_gateway.proto.importWebshareProxiesRequest
@@ -19,7 +19,7 @@ import moe.radar.mihon_gateway.test.RunningServer
 import moe.radar.mihon_gateway.test.failureOf
 import moe.radar.mihon_gateway.test.httpsSite
 import moe.radar.mihon_gateway.test.installFake
-import moe.radar.mihon_gateway.test.outsideExceptThisMachine
+import moe.radar.mihon_gateway.test.publicOrLocalSockets
 import moe.radar.mihon_gateway.test.trustHttpsSite
 import moe.radar.mihon_gateway.test.withNetworkSettings
 import okhttp3.mockwebserver.MockResponse
@@ -40,14 +40,14 @@ class WebshareTest : AndroidEnvironmentTest() {
     private val file get() = directory.resolve("webshare.txt")
     private val empty = Empty.getDefaultInstance()
 
-    private fun network(outside: OutsideOnly = OutsideOnly()) =
+    private fun network(outside: PublicSocketFactory = PublicSocketFactory()) =
         NetworkHelper(get<Application>(), outside, webshareFile = file)
 
     private fun add(list: String) = importWebshareProxiesRequest { text = list }
 
     @Test
     fun `a running client gets new credentials and loses access after removal`() = runBlocking<Unit> {
-        val network = network(outsideExceptThisMachine)
+        val network = network(publicOrLocalSockets)
         val client = network.client
         MockWebServer().use { site ->
             site.enqueue(MockResponse())
@@ -71,7 +71,7 @@ class WebshareTest : AndroidEnvironmentTest() {
                         assertEquals(1, proxy.asked.size)
                         calls.removeWebshareProxy(removeWebshareProxyRequest { address = proxy.name })
                         assertEquals("PROXY_DOWN", failureOf { calls.getPopularManga(popular) }.reason)
-                        assertNull(network(outsideExceptThisMachine).proxies)
+                        assertNull(network(publicOrLocalSockets).proxies)
                     } finally {
                         get<Application>().getSharedPreferences("gateway_proxies", 0).edit().remove(source.id.toString()).commit()
                     }
@@ -82,7 +82,7 @@ class WebshareTest : AndroidEnvironmentTest() {
 
     @Test
     fun `removing a proxy retires even an open authenticated HTTPS tunnel`() {
-        val network = withNetworkSettings("proxyByDefault = true") { network(outsideExceptThisMachine) }
+        val network = withNetworkSettings("proxyByDefault = true") { network(publicOrLocalSockets) }
         val client = network.client.newBuilder().trustHttpsSite().build()
         httpsSite().use { site ->
             repeat(2) { site.enqueue(MockResponse()) }

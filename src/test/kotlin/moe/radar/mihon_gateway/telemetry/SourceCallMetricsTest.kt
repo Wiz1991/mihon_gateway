@@ -39,7 +39,7 @@ import kotlin.test.assertEquals
 
 private const val PAUSE_MS = 300L
 
-class QuestionMeasuringTest : AndroidEnvironmentTest() {
+class SourceCallMetricsTest : AndroidEnvironmentTest() {
     @JvmField
     @RegisterExtension
     val telemetry = RecordedTelemetry()

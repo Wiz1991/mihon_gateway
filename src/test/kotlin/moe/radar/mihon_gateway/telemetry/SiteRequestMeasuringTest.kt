@@ -55,7 +55,7 @@ class SiteRequestMeasuringTest : AndroidEnvironmentTest() {
     private fun answers(): Map<String?, Long> =
         telemetry.countsOf(DURATION).mapKeys { (labels) -> labels["http.response.status_code"] ?: labels["error.type"] }
 
-    private fun requestsUnderWay(): Long = telemetry.countsOf(UNDER_WAY).values.sum()
+    private fun activeRequests(): Long = telemetry.countsOf(UNDER_WAY).values.sum()
 
     @Test
     fun `a request is measured by its host, method, status and proxy`() {
@@ -154,10 +154,10 @@ class SiteRequestMeasuringTest : AndroidEnvironmentTest() {
         site.enqueue(MockResponse().setBody("pages"))
 
         val response = callWith(client).execute()
-        val beforeItWasRead = requestsUnderWay()
+        val beforeItWasRead = activeRequests()
         response.close()
 
-        assertEquals(listOf(1L, 0L), listOf(beforeItWasRead, requestsUnderWay()))
+        assertEquals(listOf(1L, 0L), listOf(beforeItWasRead, activeRequests()))
     }
 
     @Test
@@ -183,7 +183,7 @@ class SiteRequestMeasuringTest : AndroidEnvironmentTest() {
         waiting.join()
 
         assertEquals(mapOf<String?, Long>("canceled" to 1), answers())
-        assertEquals(0, requestsUnderWay())
+        assertEquals(0, activeRequests())
     }
 
     @Test

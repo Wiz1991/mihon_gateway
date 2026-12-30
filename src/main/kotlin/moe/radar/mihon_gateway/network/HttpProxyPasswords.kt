@@ -8,14 +8,14 @@ import okhttp3.Response
 import okhttp3.Route
 import java.net.Proxy
 
-private const val OKHTTP_ASKS_BEFORE_IT_CONNECTS = "OkHttp-Preemptive"
+private const val OKHTTP_PREEMPTIVE_SCHEME = "OkHttp-Preemptive"
 
 class HttpProxyPasswords(private val proxies: List<ProxyServer>) : Authenticator, Interceptor {
     override fun authenticate(route: Route?, response: Response): Request? {
         val request = response.request
         val proxy = proxies.find { it.javaProxy == route?.proxy } ?: return null
         if (request.method != "CONNECT") return null
-        if (response.challenges().none { it.scheme == OKHTTP_ASKS_BEFORE_IT_CONNECTS }) {
+        if (response.challenges().none { it.scheme == OKHTTP_PREEMPTIVE_SCHEME }) {
             throw ProxyDown("Proxy ${proxy.name} refused our password")
         }
         return withPassword(request, proxy)

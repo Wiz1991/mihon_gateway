@@ -22,7 +22,7 @@ private fun watchExtensions(installed: InstalledExtensions) {
 
 private fun watchProxies(proxies: ProxyUse) {
     Telemetry.meter.gaugeBuilder("proxy.resting").ofLongs().buildWithCallback { gauge ->
-        for ((name, isResting) in proxies.restsNowByName()) {
+        for ((name, isResting) in proxies.restingByName()) {
             gauge.record(if (isResting) 1 else 0, Attributes.of(Label.proxy, name))
         }
     }
